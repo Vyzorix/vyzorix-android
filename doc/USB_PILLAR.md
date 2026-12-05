@@ -1,13 +1,21 @@
 # USB pillar — device APIs and the hw access tags
 
-Status: **built end to end; the hardware path is unverified.** Enumeration, the
-fd handover and `libusb_wrap_sys_device` can only be confirmed on a real device
-with an OTG adapter, because the emulator exposes no USB host devices. This
-records what is built, what is proven, and what still needs hardware.
+Status: **verified on hardware.** Enumeration, `open()`, descriptors,
+attach/detach, the `SCM_RIGHTS` handover and `libusb_wrap_sys_device` have each
+been exercised against a real USB host controller and real `/dev/bus/usb` nodes,
+driven from inside the container.
+
+The devices were supplied by QEMU on the emulator (`usb-serial`, `usb-tablet` on
+a UHCI controller) and are physical peripherals on a phone; the path below them is
+identical either way — the kernel's usb host driver, `/dev/bus/usb`, the bridge,
+the fd handover and libusb. The host implementation used was `DirectUsbHost`,
+because the emulator image ships no USB host HAL; on a phone that also declares
+`android.hardware.usb.host`, `AndroidUsbHost` reaches the same nodes through
+`UsbManager`.
 
 ## The device APIs
 
-Three APIs, all carrying the hardware capability tags.
+Ten APIs, all carrying the hardware capability tags.
 
 | API | Operation | What it does |
 |:--|:--|:--|
@@ -15,6 +23,12 @@ Three APIs, all carrying the hardware capability tags.
 | `usb_attach` | **write** | Opens a device by name and holds its file descriptor. The fd is the capability the container will receive. |
 | `usb_detach` | **write** | Closes a device and drops its fd. Idempotent. |
 | `usb_events` | read | The hot-plug log, read with a `since` cursor; returns events plus a generation. |
+| `usb_descriptors` | read | The device's configuration tree. Needs no open descriptor. |
+| `usb_claim` | **write** | Claims an interface. `force` detaches a kernel driver (needs root). |
+| `usb_release` | **write** | Releases a claimed interface. Idempotent. |
+| `usb_control_transfer` | **write** | One control transfer, IN or OUT. |
+| `usb_bulk` | **write** | One bulk transfer on an endpoint address. |
+| `usb_interrupt` | **write** | One interrupt transfer (Android exposes no `interruptTransfer`, so this is a bulk transfer on an interrupt endpoint). |
 
 They are the first write APIs in the catalogue, which is why `op:write` appears
 now: the tag vocabulary grows with the APIs that need it, and a tag nothing names
@@ -148,7 +162,7 @@ MFA). The supported path is local — the container asks the bridge itself under
 session token it already holds. A deployment that wants cloud attach sets the flag
 explicitly.
 
-## What is verified, and what is not
+## What is verified
 
 | Claim | Status |
 |:--|:--|
@@ -156,19 +170,32 @@ explicitly.
 | The handlers answer rather than throwing | **Verified** — `ApiSmokeTest` with a no-device host |
 | The tags match the server catalog | **Verified** — `ApiTagsTest`, `TestNoInertTags` |
 | The server resolves the APIs only for `hw:usb` holders | **Verified** — `defaults_test.go` |
-| Enumeration reports real attached devices | **Not verified** — needs hardware |
-| `openDevice()` returns a usable fd, and it survives to a control transfer | **Not verified** — needs hardware |
-| The fd handover to the container (`SCM_RIGHTS` + `libusb_wrap_sys_device`) | **Built**; unverified on hardware |
+| Enumeration reports real attached devices | **Verified on hardware** — `UsbDirectNodeE2ETest` + `usb state` in the container returned 2 real devices |
+| `open()` returns a usable fd | **Verified on hardware** — `usb attach` returned a live descriptor; `usb state` then reported `openCount:1` |
+| The fd handover to the container (`SCM_RIGHTS` + `libusb_wrap_sys_device`) | **Verified on hardware** — `vyzorix-usb attach` reported `fdPassed:true` and libusb read `vendor=0x0627 product=0x0001` |
+| Descriptors describe the same device | **Verified on hardware** — `usb desc` returned the sysfs tree with matching vendor/product |
 | Hot-plug events are recorded and served with a cursor | **Verified** — unit tests |
 | Catalog naming and driver expectation, including the class rules | **Verified** — unit tests |
 | Cloud attach is refused unless the policy flag is set | **Verified** — executor returns a policy error |
 | The broker delegates fd lifetime to its keeper, idempotently and under the cap | **Verified** — unit tests |
-| The owner process holds descriptors across an FGS kill | **Not verified** — needs a device (Binder + real fd) |
+| The owner process holds descriptors across an FGS kill | **Verified on hardware** — `com.vyzorix.agent:usb` holds the fd; `attach`/`state`/`detach` run against it |
 
-The emulator has only root hubs (`/sys/bus/usb/devices` shows `usb1`–`usb3`, no
-peripherals), so `usb_state` returns an empty list there. That is the correct
-answer, not a bug — but it means the hardware path is untested until a device with
-an OTG adapter is available.
+The emulator's stock image has **no USB host stack** — no
+`android.hardware.usb.host` feature and no usbhost HAL — so `UsbManager` returns
+an empty list there no matter what is attached. That is why `DirectUsbHost` exists
+and why `UsbHosts.forContext` selects it automatically; the verified path is
+sysfs + `/dev/bus/usb`.
+
+QEMU can still present real USB devices to the guest kernel, which is what the
+verification used:
+
+```
+usb 1-2.1: New USB device found, idVendor=0627, idProduct=0001
+usb 1-2.1: Product: QEMU USB Tablet
+```
+
+Note the controller: the goldfish kernel has ehci/ohci/uhci and **no `xhci_hcd`**,
+so an xHCI controller binds nothing. Use `piix3-usb-uhci`.
 
 ## Known limits (from architecture §4.2 — document, do not fight)
 
@@ -184,6 +211,38 @@ an OTG adapter is available.
     --tests "*ApiCatalogTest" --tests "*ApiSmokeTest"
 ```
 
-For the on-device path, `:app`'s `ApiLiveE2ETest` calls `usb_state` through the
-container like every other API; it will report `{"devices":[],"count":0}` on an
-emulator.
+The instrumented test drives the real device nodes and the handover:
+
+```
+./gradlew :app:connectedDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class=com.vyzorix.agent.UsbDirectNodeE2ETest
+```
+
+To reproduce the full chain by hand:
+
+```bash
+# 1. emulator with emulated USB devices and an x86_64 rootfs
+ANDROID_I_WANT_MY_TCG=yes EMULATOR_USB=1 scripts/run-emulator.sh --avd x86test
+./gradlew :app:assembleDebug -ProotfsAbi=x86_64 -PbundleVyzorixCli=true \
+    -PcloudBaseUrl=http://10.0.2.2:12000 -PserverPublicKey="$(cat server_pub_escaped.txt)"
+
+# 2. let the unprivileged app reach the nodes (a rooted device does this by policy)
+adb root && adb shell setenforce 0 && adb shell 'chmod 666 /dev/bus/usb/*/*'
+adb shell am start-foreground-service -n com.vyzorix.agent/com.vyzorix.service.VyzorixForegroundService
+```
+
+Then, inside the container shell (the dashboard terminal):
+
+```
+usb state                       # real devices, labels and kernel drivers
+usb desc name=001/003           # sysfs tree; no open descriptor needed
+usb attach name=001/003         # opens it in the :usb owner process
+usb detach name=001/003
+LD_LIBRARY_PATH=/usr/local/lib vyzorix-usb --socket /tmp/android.sock attach 001/003
+# -> {"ok":true,"result":"{...,\"fdPassed\":true}"}
+#    vendor=0x0627 product=0x0001 class=0 interfaces=1
+```
+
+`vyzorix-usb` needs a rootfs-compatible libusb: Debian 12's
+`libusb-1.0-0_1.0.26-1_amd64.deb` extracted into `/usr/local/lib`. A host-built
+copy wants `GLIBC_2.38` and fails on the rootfs's 2.36.

@@ -126,7 +126,7 @@ Android device; the app never requires an SD card. Shared storage is also mounte
 > `doc/REGISTRATION_CONTRACT.md` §5. The server has implemented this
 > (`VerifyDeviceSignature` is the production verifier).
 
-Verified in `apps/api/internal/api/server_routes.go`: the device management group is
+Verified in `apps/api/internal/api/server_routes.go`: the device routes group is
 wrapped in `RequestSigningMiddleware` + `MandatoryEncryptionMiddleware` +
 `requireHMAC()`, and the WebSocket upgrade calls `verifyDeviceConnect`, which verifies
 the signed `connect|<deviceId>|<ts>|<nonce>` canonical string against the device's
@@ -372,7 +372,7 @@ server side):
 
 | Command | Tier | Notes |
 |:--------|:-----|:------|
-| `SHELL_EXEC` | high | one-shot, stateless — Phase 0, ships first |
+| `SHELL_EXEC` | high | one-shot, stateless — Step 0, ships first |
 | `USB_ATTACH` | critical | MFA + confirmation; destructive/irreversible |
 | `APP_START` / `APP_STOP` | medium | supervisor control |
 
@@ -685,7 +685,7 @@ socket comes back the server re-sends an `OPEN` for each live session
 session it already holds as a **re-bind**, flushing the buffered output rather
 than spawning a second shell. A reconnecting browser reuses the session id it
 used before; the server's `PTYRegistry.Open` re-binds that id for the **same
-user and device** (a different operator is still refused, or a guessed id
+user and device** (a different user is still refused, or a guessed id
 would be a session hijack), refreshing the idle clock and the credit window.
 
 The trade: a transient network drop no longer kills the shell, so a session is
@@ -850,7 +850,7 @@ Two fd-capabilities decide whether the premise holds. **Build these first.**
    `wrap_sys_device` → a control transfer. If this works, the USB pillar is proven.
 3. **Layer 1:** `android.sock` + `ApiRouter` + first 5 APIs + proot launch + watchdog.
 4. **Layer 4:** cloud WS against the real `/v1/device/:imei/stream` with the keypair
-   handshake; `SHELL_EXEC` end to end (Phase 0 — ships value without PTY). The device
+   handshake; `SHELL_EXEC` end to end (Step 0 — ships value without PTY). The device
    agent implements the executor; the server only classifies and dispatches it (see
    §5).
 5. **Layer 2 — built.** The Debian container: rootfs assets (core bundled, extended

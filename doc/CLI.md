@@ -5,7 +5,7 @@ by installing the agent — it is the app runtime — and you type into it from 
 terminal the cloud gives you.
 
 This is **not** the deploy CLI. `vyzorix-cli` (the Go tool, `vyzorix login` /
-`vyzorix deploy`) runs on your machine and pushes manifests to a estate. This one
+`vyzorix deploy`) runs on your machine and pushes manifests to an estate. This one
 runs **on the phone**, in the container, and reaches the device's APIs. Two tools,
 two places; the name "Vyzorix CLI" belongs to the device one because it is the one
 whose command list *is* the product.

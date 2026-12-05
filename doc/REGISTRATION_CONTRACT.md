@@ -52,7 +52,7 @@ Three consequences, and they are the whole point:
 
 ## 3. The flow
 
-### Phase A — the device comes up, with no identity
+### Step A — the device comes up, with no identity
 
 1. First launch. The service starts. There is no UI.
 2. The device generates an **EC P-256 keypair** in the Android Keystore, once. The
@@ -75,7 +75,7 @@ Three consequences, and they are the whole point:
    > Vyzorix setup — code `K7QM-3X2P`
    > Enter it at vyzorix.com/pair
 
-### Phase B — the user claims it
+### Step B — the user claims it
 
 7. The user, already signed in on the web app, opens `/pair` and types the code.
 8. The server looks it up: code valid, not expired, not already claimed.
@@ -86,7 +86,7 @@ Three consequences, and they are the whole point:
     and transitions **pending → approved**.
 11. The server assembles `vyzorix.v` (the config) and signs it.
 
-### Phase C — the device receives the config
+### Step C — the device receives the config
 
 12. The device is holding its WebSocket open through onboarding, so the config
     arrives as a `device_config` frame the moment it is approved. No push needed.

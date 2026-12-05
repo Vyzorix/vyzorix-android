@@ -16,7 +16,7 @@ and a network stack it can decline to manage.
 
 The usual workaround on a rooted device is to mount a FUSE overlay from an `adb`
 shell. A service has no `adb` shell, which is what makes this a feature and not an
-operator instruction.
+user instruction.
 
 ## The layering
 
@@ -95,7 +95,7 @@ Both are bridge APIs, reachable from the container as `wruntime` / `wruntime set
 | `runtimeEffective` | what a shell would start on right now |
 | `docker`, `dockerActive` | the request, and whether it will actually happen |
 | `fellBack` | true when `runtimeEffective` ≠ `runtime` |
-| `available`, `reason` | the probe's verdict, in a sentence an operator can act on |
+| `available`, `reason` | the probe's verdict, in a sentence a user can act on |
 | `runscVersion`, `runscPath` | what was found |
 | `bundlePath`, `statePath`, `settingsPath` | where the pieces are |
 | `dockerArgs` | the daemon flags, so "why no bridge" is answerable from the API |
@@ -134,7 +134,7 @@ with; the next one starts the engine.
 
 ### From the server
 
-The same provisioning is reachable as a estate operation, because an operator has no
+The same provisioning is reachable as an estate operation, because a user has no
 shell on the device:
 
 ```
@@ -208,7 +208,7 @@ starts. The trade: dockerd is not restarted if it dies. Its log is
 - the docker flags above, and that `dockerd` is backgrounded before `exec`;
 - the store's corruption, unknown-name and atomic-write behaviour;
 - the probe's two refusals — no binary, and a binary that does not run — each with the
-  reason an operator can act on; and that an app uid is *available* but reported as
+  reason a user can act on; and that an app uid is *available* but reported as
   unprivileged, while uid 0 is not;
 - the launcher passes `--TESTONLY-unsafe-nonroot` for an app uid and not for root;
 - the API: refusals write nothing, acceptance becomes effective, and a deleted binary

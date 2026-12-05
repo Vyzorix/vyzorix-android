@@ -14,6 +14,33 @@ is the **device half**; the server half lives in `VYZORIX`.
 > user actually types into; read it to understand the command surface and the
 > per-session identity and scoping.
 
+> **Public documentation:** the user-facing docs, including the Android service guide,
+> are at <https://vyzorix.github.io/documentation/android/>. The documents in `doc/` are
+> the internal architecture and contracts for people working on the agent.
+
+---
+
+## What this is for
+
+Most people have an old Android phone in a drawer. This agent turns it into something
+useful: a real Debian userspace, running on the phone, reachable from any browser, with a
+shell, your own services, and an app runtime.
+
+It is built for **one to five devices** — a retired handset, a spare phone, a couple of
+test units — not for large estates or device farms. It is also **not production
+infrastructure**: the container is a `proot` userspace inside an app, so it has neither
+the isolation nor the operational guarantees of a real server or VM. Treat it as a
+personal lab, a home server, or a place to run side projects.
+
+A phone does not have to be single-user. The owner can invite someone to the
+organization, give them only the permissions they need on that device, and revoke access
+at any time. The device enforces what the server decided; it never makes the policy
+itself.
+
+> **Self-hosting:** the server and console can be self-hosted today from the
+> [`VYZORIX`](https://github.com/Vyzorix/vyzorix-server) repository. That repository
+> becomes private after launch, so clone or fork it while it is public.
+
 ---
 
 ## Quick start

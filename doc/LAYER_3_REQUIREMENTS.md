@@ -46,7 +46,7 @@ Two directions of traffic, and they are different:
   (`CommandExecutor`, `ShellExecExecutor`) and an `APP_START`/`APP_STOP` is just
   another executor.
 - **Data, outbound to a browser.** An app listens on a port inside the container;
-  an operator reaches it through the app proxy — localhost for the same phone,
+  a user reaches it through the app proxy — localhost for the same phone,
   the hotspot with a token, or the cloud relay (§11). Layer 1 owns the socket, so
   the proxy is a relay, not a server.
 
