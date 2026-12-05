@@ -219,9 +219,7 @@ jobs:
             # this job, so those tests skip themselves).
             ./gradlew :app:assembleDebug -x buildVyzorixCli -x stageVyzorixCli --no-daemon
             adb install -r -t app/build/outputs/apk/debug/app-debug.apk
-            for perm in BLUETOOTH_CONNECT BLUETOOTH_SCAN CALL_PHONE READ_PHONE_STATE READ_SMS SEND_SMS READ_CALL_LOG ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do
-              adb shell pm grant com.vyzorix.agent android.permission.$perm 2>/dev/null || true
-            done
+            for perm in BLUETOOTH_CONNECT BLUETOOTH_SCAN CALL_PHONE READ_PHONE_STATE READ_SMS SEND_SMS READ_CALL_LOG ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant com.vyzorix.agent android.permission.$perm 2>/dev/null || true; done
 
             # `:app:buildVyzorixCli` cross-compiles the container CLI and needs the
             # ARM toolchains; this job is about Firebase, not the container, so the
