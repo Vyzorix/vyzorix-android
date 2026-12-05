@@ -7,6 +7,14 @@ import com.vyzorix.bridge.apis.BluetoothControlApi
 import com.vyzorix.bridge.apis.SmsReceivedApi
 import com.vyzorix.bridge.apis.UsbAttachApi
 import com.vyzorix.bridge.apis.UsbDetachApi
+import com.vyzorix.bridge.apis.UsbBulkApi
+import com.vyzorix.bridge.apis.UsbClaimApi
+import com.vyzorix.bridge.apis.UsbControlApi
+import com.vyzorix.bridge.apis.UsbControlTransferApi
+import com.vyzorix.bridge.apis.UsbDescriptorsApi
+import com.vyzorix.bridge.apis.UsbEventsApi
+import com.vyzorix.bridge.apis.UsbInterruptApi
+import com.vyzorix.bridge.apis.UsbReleaseApi
 import com.vyzorix.bridge.apis.UsbStateApi
 import com.vyzorix.capability.usb.UsbBroker
 import com.vyzorix.capability.usb.UsbDeviceInfo
@@ -76,6 +84,13 @@ class ApiSmokeTest {
             .register(UsbStateApi.NAME, UsbStateApi(usb))
             .register(UsbAttachApi.NAME, UsbAttachApi(usb))
             .register(UsbDetachApi.NAME, UsbDetachApi(usb))
+            .register(UsbEventsApi.NAME, UsbEventsApi(usb))
+            .register(UsbClaimApi.NAME, UsbClaimApi(usb))
+            .register(UsbReleaseApi.NAME, UsbReleaseApi(usb))
+            .register(UsbControlTransferApi.NAME, UsbControlTransferApi(usb))
+            .register(UsbBulkApi.NAME, UsbBulkApi(usb))
+            .register(UsbInterruptApi.NAME, UsbInterruptApi(usb))
+            .register(UsbDescriptorsApi.NAME, UsbDescriptorsApi(usb))
             // `sms_received` is service-registered too: it owns a receiver with a
             // start/stop lifecycle. A fresh instance here reports `listening: false`,
             // which is the correct answer for a receiver that was never started.

@@ -2,11 +2,18 @@ package com.vyzorix.agent
 
 import android.app.Application
 import android.util.Log
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.messaging.FirebaseMessaging
+import com.vyzorix.agent.firebase.SignedDeviceApi
+import com.vyzorix.agent.firebase.VyzorixFirebase
+import com.vyzorix.agent.net.ConnectivityProbe
 import com.vyzorix.connector.CloudConnectionFactory
+import com.vyzorix.connector.command.PresetHooks
 import com.vyzorix.container.ContainerConfig
 import com.vyzorix.container.runtime.AdbShellProvisioner
 import com.vyzorix.service.CloudLinkProvider
 import com.vyzorix.service.TerminalShellPolicy
+import java.util.concurrent.TimeUnit
 
 /** Timeouts for the on-demand asset downloads, in milliseconds. */
 private const val CONNECT_TIMEOUT_MS = 30_000
@@ -30,6 +37,33 @@ private const val READ_TIMEOUT_MS = 120_000
 class VyzorixApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+
+        // Firebase first: App Check must be installed before the first signed
+        // request, and the messaging service can be started by the system at any
+        // moment after this call.
+        runCatching { VyzorixFirebase.init(this) }
+            .onFailure { Log.e(TAG, "firebase init failed; push and app check are off", it) }
+
+        // The status preset reports the last connectivity probe. The probe needs
+        // OkHttp and the build config, so it lives here and the connector asks for
+        // the cached answer.
+        PresetHooks.installProbe { ConnectivityProbe.lastJson() }
+
+        // Probe and register the push token off the main thread: both do network I/O
+        // and neither may delay the first frame.
+        Thread {
+            runCatching { ConnectivityProbe.probeNow() }
+                .onFailure { Log.w(TAG, "startup connectivity probe failed", it) }
+
+            runCatching {
+                val token = Tasks.await(FirebaseMessaging.getInstance().token, 15, TimeUnit.SECONDS)
+                if (!SignedDeviceApi(applicationContext).uploadFcmToken(token)) {
+                    Log.w(TAG, "startup fcm token upload failed")
+                }
+            }.onFailure { Log.w(TAG, "could not obtain the fcm token", it) }
+
+            VyzorixFirebase.event("app_open", mapOf("version" to BuildConfig.VERSION_NAME))
+        }.apply { name = "vyzorix-startup" }.start()
 
         // The launcher icon tracks whether the agent is armed. Reconciling it here, at
         // process start, is what makes it survive the moments a one-shot assertion does
@@ -80,6 +114,11 @@ class VyzorixApplication : Application() {
         // The trust anchor is compiled in, and the build refuses to produce a release
         // APK without one (see app/build.gradle.kts). A debug build may carry none,
         // which is the deliberate bridge-only mode.
+        Log.i(
+            TAG,
+            "cloud config: baseUrl='${BuildConfig.CLOUD_BASE_URL}' keyLen=${BuildConfig.SERVER_PUBLIC_KEY.length}",
+        )
+
         val connection =
             try {
                 CloudConnectionFactory.create(

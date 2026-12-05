@@ -43,6 +43,12 @@
          permission is still not granted. WifiStateApi, BluetoothStateApi and
          NfcStateApi each read one. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Telemetry v2: per-app storage and per-UID network usage need the usage
+         app-op. The operator grants "usage access"; until then the collector
+         returns nothing for those fields. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.NFC" />
 
@@ -253,6 +259,19 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/vyzorix_accessibility_service" />
+        </service>
+
+        <!-- The push half of the command plane. A data message carrying a signed
+             frame is verified by the same dispatcher the WebSocket uses. Exported
+             because the FCM receiver in the Firebase SDK delivers to it; the SDK
+             permission is not needed on modern Play services, and the service
+             itself is only reachable through the messaging intent. -->
+        <service
+            android:name="com.vyzorix.agent.firebase.VyzorixMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
         </service>
 
         <!-- Exposes the downloaded APK to the package installer, which runs in

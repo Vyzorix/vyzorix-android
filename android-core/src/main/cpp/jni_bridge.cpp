@@ -327,6 +327,34 @@ JNIEXPORT jobject JNICALL Java_com_vyzorix_capability_NativePty_sendFds(JNIEnv *
     });
 }
 
+// NativePtyResult sendFrameWithFds(socketFd, payload, fds)
+//
+// One message carrying a whole bridge frame plus the descriptor it grants, so the
+// receiver cannot see the frame without the fd or vice versa.
+JNIEXPORT jobject JNICALL Java_com_vyzorix_capability_NativePty_sendFrameWithFds(
+    JNIEnv *env, jclass /*clazz*/, jint socket_fd, jbyteArray payload, jintArray fds) {
+    return Guarded(env, [&]() -> jobject {
+        char detail[kDetailSize] = {0};
+
+        if (payload == nullptr) {
+            return MakeResult(env, Status::InvalidArgument, "payload is null");
+        }
+        jsize payload_len = env->GetArrayLength(payload);
+        std::vector<uint8_t> bytes(static_cast<size_t>(payload_len));
+        if (payload_len > 0) {
+            env->GetByteArrayRegion(payload, 0, payload_len,
+                                    reinterpret_cast<jbyte *>(bytes.data()));
+        }
+        std::vector<int> descriptors = ReadIntArray(env, fds);
+
+        Status status = vyzorix::pty::SendFdsWithPayload(
+            socket_fd, bytes.data(), bytes.size(), descriptors.data(), descriptors.size(), detail,
+            sizeof(detail));
+
+        return MakeResult(env, status, detail);
+    });
+}
+
 // NativePtyResult receiveFds(socketFd, timeoutMs) — received fds come back in fds[].
 JNIEXPORT jobject JNICALL Java_com_vyzorix_capability_NativePty_receiveFds(JNIEnv *env,
                                                                            jclass /*clazz*/,

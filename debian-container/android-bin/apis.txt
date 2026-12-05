@@ -91,8 +91,15 @@ systemui_state
 thermal
 time_info
 usb_attach
+usb_bulk
+usb_claim
 usb_control
+usb_control_transfer
+usb_descriptors
 usb_detach
+usb_events
+usb_interrupt
+usb_release
 usb_state
 user_restrictions
 vpn_state

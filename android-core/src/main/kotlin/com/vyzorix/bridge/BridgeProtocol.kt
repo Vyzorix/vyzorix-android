@@ -87,6 +87,25 @@ object BridgeProtocol {
     }
 
     /**
+     * The bytes of one frame, header included.
+     *
+     * Used by the fd path, where the frame must go out through `sendmsg` so the
+     * descriptor rides the same message. [write] is the stream equivalent.
+     */
+    fun encode(
+        type: FrameType,
+        payload: ByteArray,
+    ): ByteArray {
+        require(payload.size <= MAX_PAYLOAD) { "payload ${payload.size} exceeds $MAX_PAYLOAD" }
+
+        val header = ByteBuffer.allocate(HEADER_SIZE)
+        header.putInt(payload.size)
+        header.put(type.code)
+
+        return header.array() + payload
+    }
+
+    /**
      * Reads one frame. Returns null at a clean end of stream.
      *
      * @throws FrameTooLargeException when the declared length exceeds the cap, so

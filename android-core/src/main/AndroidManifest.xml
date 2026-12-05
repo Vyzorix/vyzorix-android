@@ -20,6 +20,14 @@
                 android:value="device_management_agent" />
         </service>
 
+        <!-- Holds open USB descriptors in its own process, so a kill of the
+             foreground service does not silently revoke a device the container is
+             using. Not exported: only this app may bind. -->
+        <service
+            android:name="com.vyzorix.capability.usb.UsbOwnerService"
+            android:exported="false"
+            android:process=":usb" />
+
         <receiver
             android:name="com.vyzorix.service.DeviceBootHook"
             android:exported="true">

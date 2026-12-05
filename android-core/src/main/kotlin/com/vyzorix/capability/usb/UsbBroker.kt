@@ -17,6 +17,17 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class UsbBroker(
     private val host: UsbHost,
+    /**
+     * Who actually holds the descriptors. Defaults to this process; the service
+     * passes an owner-process keeper so a foreground-service kill does not revoke
+     * a device the container is using.
+     */
+    private val keeper: FdKeeper = HostFdKeeper(host),
+    /**
+     * Where transfers run. Defaults to this process's host; the service passes the
+     * owner-process forwarder so a transfer happens next to the connection.
+     */
+    private val operations: UsbOperations = LocalUsbOperations(host),
     private val maxOpen: Int = DEFAULT_MAX_OPEN,
 ) {
     /** One open device: the platform name and the fd handed out for it. */
@@ -29,6 +40,74 @@ class UsbBroker(
 
     /** Every attached device, permission state included. Never throws. */
     fun devices(): List<UsbDeviceInfo> = host.devices()
+
+    // --- Transfers ----------------------------------------------------------
+    //
+    // One lock per device. Two callers may drive different devices at the same
+    // time (a fleet supervisor usually does), but a device's endpoints are a
+    // single stream and interleaving two transfers on it corrupts the protocol
+    // above us. The lock is per device, not global, for exactly that reason.
+
+    private val deviceLocks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+
+    private fun <T> withDevice(
+        name: String,
+        block: () -> UsbResult<T>,
+    ): UsbResult<T> {
+        if (!isOpen(name)) {
+            return UsbResult.Err(UsbError(UsbError.Kind.NOT_CLAIMED, "$name is not open"))
+        }
+
+        val lock = deviceLocks.computeIfAbsent(name) { java.util.concurrent.locks.ReentrantLock() }
+        lock.lock()
+
+        return try {
+            block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun claim(
+        name: String,
+        interfaceId: Int,
+        force: Boolean,
+    ): UsbResult<Unit> = withDevice(name) { operations.claim(name, interfaceId, force) }
+
+    fun releaseInterface(
+        name: String,
+        interfaceId: Int,
+    ): UsbResult<Unit> = withDevice(name) { operations.releaseInterface(name, interfaceId) }
+
+    fun control(
+        name: String,
+        spec: UsbControlSpec,
+    ): UsbResult<ByteArray> = withDevice(name) { operations.control(name, spec) }
+
+    fun bulk(
+        name: String,
+        endpoint: Int,
+        data: ByteArray,
+        length: Int,
+        timeoutMs: Int,
+    ): UsbResult<ByteArray> = withDevice(name) { operations.bulk(name, endpoint, data, length, timeoutMs) }
+
+    fun interrupt(
+        name: String,
+        endpoint: Int,
+        data: ByteArray,
+        length: Int,
+        timeoutMs: Int,
+    ): UsbResult<ByteArray> =
+        withDevice(name) { operations.interrupt(name, endpoint, data, length, timeoutMs) }
+
+    fun descriptors(name: String): UsbResult<String> = withDevice(name) { operations.descriptors(name) }
+
+    /** Hot-plug events newer than [sinceSeq]. */
+    fun events(sinceSeq: Long): List<UsbEvent> = host.events(sinceSeq)
+
+    /** The newest hot-plug sequence number, or 0 when none has been seen. */
+    fun generation(): Long = host.generation()
 
     /**
      * Opens the device called [name] and records its fd.
@@ -49,7 +128,7 @@ class UsbBroker(
             )
         }
 
-        val fd = host.open(name)
+        val fd = keeper.acquire(name)
         if (fd < 0) {
             return UsbResult.Err(
                 UsbError(
@@ -69,9 +148,10 @@ class UsbBroker(
      * is not an error, because a session close races the device being unplugged.
      */
     fun detach(name: String): UsbResult<Unit> {
+        deviceLocks.remove(name)
         val entry = open.remove(name) ?: return UsbResult.Ok(Unit)
 
-        host.close(entry.name)
+        keeper.release(entry.name, entry.fd)
 
         return UsbResult.Ok(Unit)
     }

@@ -12,6 +12,9 @@ import com.vyzorix.connector.command.AppControlClient
 import com.vyzorix.connector.command.CommandDispatcher
 import com.vyzorix.connector.command.CommandExecutor
 import com.vyzorix.connector.command.DockerCommands
+import com.vyzorix.connector.command.PresetCommands
+import com.vyzorix.connector.command.UsbAttachCommand
+import com.vyzorix.connector.command.UsbDetachCommand
 import com.vyzorix.connector.command.ShellCommands
 import com.vyzorix.connector.command.ShellExecExecutor
 import com.vyzorix.connector.config.ConfigStore
@@ -244,7 +247,7 @@ object CloudConnectionFactory {
      * entry here is a command the server may dispatch, and a missing one is a
      * command the device reports failed rather than silently dropping.
      */
-    private fun commandExecutors(context: Context): Map<String, CommandExecutor> =
+    fun commandExecutors(context: Context): Map<String, CommandExecutor> =
         mapOf(
             "SHELL_EXEC" to
                 ShellExecExecutor(
@@ -268,6 +271,14 @@ object CloudConnectionFactory {
             "SHELL_ENABLE" to ShellCommands.Enable(context),
             "SHELL_DISABLE" to ShellCommands.Disable(context),
             "SHELL_STATUS" to ShellCommands.Status(context),
+            // The console presets. They run here, not in the app, so the same
+            // executor serves a frame from the WebSocket and one pushed over FCM.
+            PresetCommands.STATUS to PresetCommands.status(context),
+            PresetCommands.WAKE_UP to PresetCommands.wakeUp(),
+            PresetCommands.WAKE_UP_UPDATER to PresetCommands.wakeUpdater(),
+            // Cloud-initiated USB, gated by UsbAccessPolicy (off by default).
+            "USB_ATTACH" to CommandExecutor { args -> UsbAttachCommand().execute(args) },
+            "USB_DETACH" to CommandExecutor { args -> UsbDetachCommand().execute(args) },
         )
 
     /** Must match `ProotLauncher.APPS_DIR` — the app-storage directory. */

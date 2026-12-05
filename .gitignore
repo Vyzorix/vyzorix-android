@@ -44,3 +44,6 @@ __pycache__/
 # The Layer 3 container binaries. Same reasoning as the rootfs tarballs: a build
 # artifact, rebuilt by scripts/build-layer3.sh, not a repo file.
 /app-runtime/dist/
+
+# Built container-side helper (make in debian-container/usb)
+debian-container/usb/vyzorix-usb

@@ -45,14 +45,22 @@ class UsbAttachApi(
             return ApiOutcome.fail(BridgeErrorKind.INVALID_ARGS, "name is required")
         }
 
+        // `passFd` asks for the descriptor to ride this response. Without it the
+        // call is unchanged: the broker holds the fd and reports its number, which
+        // is what the in-process smoke test exercises.
+        val passFd = call.args["passFd"] == "true"
+
         return when (val result = broker.attach(name)) {
-            is UsbResult.Ok ->
-                ApiOutcome.ok(
+            is UsbResult.Ok -> {
+                val body =
                     JSONObject()
                         .put("name", name)
                         .put("fd", result.value)
-                        .put("attached", true),
-                )
+                        .put("attached", true)
+                        .put("fdPassed", passFd)
+
+                if (passFd) ApiOutcome.okWithFd(body, result.value) else ApiOutcome.ok(body)
+            }
             is UsbResult.Err -> ApiOutcome.fail(mapKind(result.error), result.error.detail)
         }
     }

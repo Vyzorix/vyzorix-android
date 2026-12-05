@@ -12,6 +12,14 @@ import com.vyzorix.bridge.apis.StorageApi
 import com.vyzorix.bridge.apis.SystemUiStateApi
 import com.vyzorix.bridge.apis.UsbAttachApi
 import com.vyzorix.bridge.apis.UsbDetachApi
+import com.vyzorix.bridge.apis.UsbBulkApi
+import com.vyzorix.bridge.apis.UsbClaimApi
+import com.vyzorix.bridge.apis.UsbControlApi
+import com.vyzorix.bridge.apis.UsbControlTransferApi
+import com.vyzorix.bridge.apis.UsbDescriptorsApi
+import com.vyzorix.bridge.apis.UsbEventsApi
+import com.vyzorix.bridge.apis.UsbInterruptApi
+import com.vyzorix.bridge.apis.UsbReleaseApi
 import com.vyzorix.bridge.apis.UsbStateApi
 import com.vyzorix.bridge.apis.UserRestrictionsApi
 import com.vyzorix.bridge.apis.WirelessDebugApi
@@ -42,6 +50,13 @@ class ApiTagsTest {
             UsbStateApi::class.java,
             UsbAttachApi::class.java,
             UsbDetachApi::class.java,
+            UsbEventsApi::class.java,
+            UsbClaimApi::class.java,
+            UsbReleaseApi::class.java,
+            UsbControlTransferApi::class.java,
+            UsbBulkApi::class.java,
+            UsbInterruptApi::class.java,
+            UsbDescriptorsApi::class.java,
             UserRestrictionsApi::class.java,
             WirelessDebugApi::class.java,
             SystemUiStateApi::class.java,

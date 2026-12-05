@@ -116,6 +116,20 @@ internal object NativePty {
         fds: IntArray,
     ): NativePtyResult
 
+    /**
+     * Sends one bridge frame and its descriptor in a single message.
+     *
+     * The payload is the complete frame ([4B length][1B type][payload]); the
+     * receiver parses the frame and takes the fd from the same `recvmsg`. Sending
+     * them separately would let another writer interleave a frame between the two,
+     * leaving the client unable to tell which frame the descriptor belongs to.
+     */
+    external fun sendFrameWithFds(
+        socketFd: Int,
+        payload: ByteArray,
+        fds: IntArray,
+    ): NativePtyResult
+
     /** Receives fds from a connected unix socket. */
     external fun receiveFds(
         socketFd: Int,

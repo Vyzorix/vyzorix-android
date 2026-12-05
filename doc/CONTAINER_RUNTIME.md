@@ -134,7 +134,7 @@ with; the next one starts the engine.
 
 ### From the server
 
-The same provisioning is reachable as a fleet operation, because an operator has no
+The same provisioning is reachable as a estate operation, because an operator has no
 shell on the device:
 
 ```

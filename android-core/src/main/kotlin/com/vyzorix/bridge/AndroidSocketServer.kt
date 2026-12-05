@@ -230,7 +230,7 @@ class AndroidSocketServer(
         private val socket: LocalSocket,
     ) {
         private val closed = AtomicBoolean(false)
-        private val outbox = LinkedBlockingQueue<Pair<FrameType, ByteArray>>(MAX_OUTBOX_FRAMES)
+        private val outbox = LinkedBlockingQueue<Outbound>(MAX_OUTBOX_FRAMES)
 
         @Volatile private var token: SessionToken? = null
         private var writer: Thread? = null
@@ -393,19 +393,21 @@ class AndroidSocketServer(
             send(
                 FrameType.Response,
                 encode(BridgeJson.encodeToString(Response.serializer(), response)),
+                outcome.fd,
             )
         }
 
         fun send(
             type: FrameType,
             payload: ByteArray,
+            fd: Int? = null,
         ) {
             if (closed.get()) return
 
             // A client that stops reading must not grow this queue without bound:
             // when it is full the connection is dropped rather than the process
             // being exhausted. A dropped slow consumer can reconnect.
-            if (!outbox.offer(type to payload)) {
+            if (!outbox.offer(Outbound(type, payload, fd))) {
                 Log.w(TAG, "outbox full; closing connection")
                 close()
             }
@@ -417,7 +419,26 @@ class AndroidSocketServer(
                 while (!closed.get()) {
                     val item = outbox.poll(WRITE_POLL_MS, TimeUnit.MILLISECONDS) ?: continue
 
-                    BridgeProtocol.write(output, item.first, item.second)
+                    if (item.fd == null) {
+                        BridgeProtocol.write(output, item.type, item.payload)
+                        continue
+                    }
+
+                    // The descriptor must ride the same message as its frame, or a
+                    // concurrent writer could interleave and the client would not
+                    // know which frame the fd belongs to.
+                    val frame = BridgeProtocol.encode(item.type, item.payload)
+                    val raw = rawSocketFd()
+                    if (raw < 0) {
+                        Log.w(TAG, "socket fd unavailable; dropping fd-bearing frame")
+                        continue
+                    }
+                    try {
+                        val sent = NativePty.sendFrameWithFds(raw, frame, intArrayOf(item.fd))
+                        if (!sent.isOk) Log.w(TAG, "sendFrameWithFds failed: ${sent.detail}")
+                    } finally {
+                        NativePty.closeFd(raw)
+                    }
                 }
             } catch (t: Throwable) {
                 if (closed.get().not()) Log.d(TAG, "writer ended: ${t.message}")
@@ -433,6 +454,22 @@ class AndroidSocketServer(
             live.remove(this)
             runCatching { socket.close() }
         }
+
+        /**
+         * This connection's raw descriptor, or -1.
+         *
+         * `LocalSocket.getFileDescriptor()` is public on the platform but absent
+         * from the SDK stubs, so it is reached by reflection. The duplicate is
+         * closed by the caller after the send.
+         */
+        private fun rawSocketFd(): Int =
+            runCatching {
+                val method = LocalSocket::class.java.getMethod("getFileDescriptor")
+                val descriptor =
+                    method.invoke(socket) as? java.io.FileDescriptor ?: return@runCatching -1
+
+                ParcelFileDescriptor.dup(descriptor).detachFd()
+            }.getOrDefault(-1)
 
         private fun decode(payload: ByteArray): String = String(payload, Charsets.UTF_8)
 
@@ -460,3 +497,10 @@ class AndroidSocketServer(
             t.message?.contains("Try again", ignoreCase = true) == true
     }
 }
+
+/** One frame queued for the writer. [fd], when set, rides the frame. */
+private class Outbound(
+    val type: FrameType,
+    val payload: ByteArray,
+    val fd: Int? = null,
+)

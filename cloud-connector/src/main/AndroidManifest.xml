@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- This module is the device's network client: it enrolls over HTTP and holds
          the cloud WebSocket. A library must declare the permission its own code
@@ -9,5 +10,13 @@
          declaration here is what makes the module self-contained. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The metrics collector reads Wi-Fi link speed / RSSI / frequency. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Per-app storage and per-UID network usage are read through the platform
+         usage APIs. This is an app-op permission: declaring it lets the operator
+         grant "usage access"; the collector returns nothing until it is granted. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
 </manifest>

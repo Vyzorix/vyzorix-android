@@ -44,6 +44,11 @@ class UsbStateApi(
                     .put("serial", device.serial)
                     .put("interfaceCount", device.interfaceCount)
                     .put("hasPermission", device.hasPermission)
+                    // Friendly name and the driver expected to hold the interface.
+                    // A non-empty kernelDriver is the warning that claimInterface
+                    // will fail without root.
+                    .put("label", device.label)
+                    .put("kernelDriver", device.kernelDriver)
                     // True when this bridge holds the device open, which is what a
                     // follow-up usb_attach would reuse rather than re-open.
                     .put("attached", broker.isOpen(device.name)),

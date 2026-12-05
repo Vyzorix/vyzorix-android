@@ -29,6 +29,24 @@ data class UsbError(
         /** The platform has no USB service (rare; a broken image). */
         NO_USB_SERVICE,
 
+        /** The interface is not claimed, so a transfer on it would be undefined. */
+        NOT_CLAIMED,
+
+        /** `claimInterface` failed — usually the kernel driver already holds it. */
+        CLAIM_FAILED,
+
+        /** The transfer was rejected or returned a negative count. */
+        TRANSFER_FAILED,
+
+        /** The transfer did not complete inside its timeout. */
+        TIMEOUT,
+
+        /** The platform cannot do this (no host support, unsupported endpoint type). */
+        UNSUPPORTED,
+
+        /** A required argument was missing or out of range. */
+        INVALID_ARGS,
+
         INTERNAL,
     }
 

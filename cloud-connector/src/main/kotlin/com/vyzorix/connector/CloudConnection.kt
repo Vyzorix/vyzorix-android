@@ -195,7 +195,16 @@ class CloudConnection(
      * caller remember keeps the one-correct-way rule.
      */
     override fun start() {
-        if (!running.compareAndSet(false, true)) return
+        if (!running.compareAndSet(false, true)) {
+            Log.d(TAG, "cloud link already running; start ignored")
+
+            return
+        }
+
+        // One line that says the link is live. Without it, "connection installed but
+        // never enrolled" is invisible in logcat: the install log comes from the
+        // Application, and nothing else marked the hand-off to the connector.
+        Log.i(TAG, "cloud link starting: device=$uuid version=$appVersion tier=$tierHint")
 
         Thread({
             if (!running.get()) return@Thread

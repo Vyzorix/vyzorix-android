@@ -6,6 +6,8 @@ import java.security.MessageDigest
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    // Reads app/google-services.json and generates the Firebase resource values.
+    alias(libs.plugins.google.services)
 }
 
 /**
@@ -51,6 +53,19 @@ fun appVersionName(): String =
 fun serverPublicKey(): String =
     (findProperty("serverPublicKey") as String?)
         ?: System.getenv("VYZORIX_SERVER_KEY")
+        ?: ""
+
+/**
+ * The App Check debug token compiled into a debug build.
+ *
+ * An emulator has no Play Integrity, so a debug build proves App Check with a
+ * registered debug token instead. A fixed token (rather than the SDK's random
+ * per-install one) is what makes automated verification possible: it is registered
+ * once in the project and every debug install can use it.
+ */
+fun appCheckDebugToken(): String =
+    (findProperty("appCheckDebugToken") as String?)
+        ?: System.getenv("VYZORIX_APP_CHECK_DEBUG_TOKEN")
         ?: ""
 
 /**
@@ -289,6 +304,9 @@ android {
 
         buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudBaseUrl()}\"")
         buildConfigField("String", "SERVER_PUBLIC_KEY", "\"${serverPublicKey()}\"")
+        // Registered in the Firebase project's App Check debug tokens. Empty in a
+        // build that has none, which falls back to the SDK's logcat-printed token.
+        buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"${appCheckDebugToken()}\"")
 
         // The container's userspace.
         //
@@ -415,6 +433,16 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
 
+    // The push half of the command plane, plus App Check (the attestation the
+    // server enforces) and Analytics. Versions come from the BOM.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.appcheck.playintegrity)
+    debugImplementation(libs.firebase.appcheck.debug)
+    // The signed token-upload and result-report calls are made from this module.
+    implementation(libs.okhttp)
+
     // The container's end-to-end test lives here because the rootfs asset does. It
     // drives the real service, the real bridge and the real container, so it needs
     // the instrumented runner and nothing to fake with.
@@ -516,6 +544,23 @@ val buildVyzorixCli by tasks.registering(Exec::class) {
     }
 }
 
+/**
+ * Whether the CLI archive is bundled into the APK.
+ *
+ * **Off by default.** The CLI is ~35 KB of our own code and it changes on its own
+ * cadence, so it ships as a release asset beside the rootfs and is installed by
+ * [VyzorixCliInstaller.installFromRelease] — the same path the rootfs uses. Bundling
+ * it ties every CLI fix to an APK release, and an APK cannot be pushed to a sideloaded
+ * device. A release that wants the archive inside the APK sets `-PbundleVyzorixCli=true`
+ * (and must carry its SHA-256, or the download path refuses to fetch unverified).
+ */
+fun bundleVyzorixCli(): Boolean =
+    (
+        (findProperty("bundleVyzorixCli") as String?)
+            ?: System.getenv("VYZORIX_BUNDLE_CLI")
+            ?: "false"
+    ).toBoolean()
+
 val stageVyzorixCli by tasks.registering {
     val destDir = layout.buildDirectory.dir("generated/vyzorixCliAssets/vyzorix-cli")
     val destName = "vyzorix-cli.l3"
@@ -527,15 +572,27 @@ val stageVyzorixCli by tasks.registering {
     // Resolved at execution time: the tarball does not exist until `buildVyzorixCli` has run.
     val sourceProvider = providers.provider { bundledVyzorixCliFile() }
 
-    onlyIf { sourceProvider.get() != null }
-    inputs.file(sourceProvider)
+    // Runs when there is something to stage OR something staged to remove: gating the
+    // task off leaves the previous output in the assets srcDir, and mergeAssets keeps
+    // shipping it. That is how an arm64 CLI reached an x86_64 device and the container
+    // supervisor died with SIGILL.
+    onlyIf { bundleVyzorixCli() || destDir.get().file(destName).asFile.exists() }
+    if (bundleVyzorixCli()) {
+        inputs.file(sourceProvider)
+    }
     outputs.file(destDir.map { it.file(destName) })
 
     doLast {
+        val out = destDir.get().file(destName).asFile
+        if (!bundleVyzorixCli()) {
+            out.delete()
+
+            return@doLast
+        }
+
         val input = sourceProvider.get() ?: return@doLast
         // Same copy-not-srcDir rule and `.l3` extension trick as the rootfs: AGP's
         // mergeAssets unpacks an asset it recognises as an archive. The bytes are gzip.
-        val out = destDir.get().file(destName).asFile
         out.parentFile.mkdirs()
         input.inputStream().use { from -> out.outputStream().use { from.copyTo(it) } }
     }

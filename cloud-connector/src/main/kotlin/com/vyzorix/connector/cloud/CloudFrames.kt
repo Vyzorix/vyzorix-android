@@ -84,6 +84,34 @@ data class CommandResultFrame(
     fun toJson(): String = CloudJson.outbound.encodeToString(this)
 }
 
+/** One thermal zone on the wire. */
+@Serializable
+data class ThermalZoneEntry(
+    @SerialName("name") val name: String = "",
+    @SerialName("tempC") val tempC: Double = 0.0,
+)
+
+/** One network interface's counters on the wire. */
+@Serializable
+data class NetworkInterfaceEntry(
+    @SerialName("name") val name: String = "",
+    @SerialName("rxBytes") val rxBytes: Long = 0,
+    @SerialName("txBytes") val txBytes: Long = 0,
+    @SerialName("rxErrors") val rxErrors: Long = 0,
+    @SerialName("txErrors") val txErrors: Long = 0,
+    @SerialName("rxDropped") val rxDropped: Long = 0,
+    @SerialName("txDropped") val txDropped: Long = 0,
+)
+
+/** One app's storage footprint on the wire (privacy-gated). */
+@Serializable
+data class AppStorageEntry(
+    @SerialName("packageName") val packageName: String = "",
+    @SerialName("dataBytes") val dataBytes: Long = 0,
+    @SerialName("cacheBytes") val cacheBytes: Long = 0,
+    @SerialName("codeBytes") val codeBytes: Long = 0,
+)
+
 /**
  * A telemetry frame. Fields mirror the server's `TelemetryFrame`; every one but
  * `type` is optional, because a device reports what it has.
@@ -99,6 +127,125 @@ data class TelemetryFrame(
     @SerialName("bufferLevel") val bufferLevel: Int = 0,
     @SerialName("thermalTemp") val thermalTemp: Double = 0.0,
     @SerialName("speakerOn") val speakerOn: Boolean = false,
+    // --- Device metrics v2 (best-effort; zero when the platform cannot report) ---
+    @SerialName("cpuPercent") val cpuPercent: Double = 0.0,
+    @SerialName("cpuCores") val cpuCores: Int = 0,
+    @SerialName("load1") val load1: Double = 0.0,
+    @SerialName("load5") val load5: Double = 0.0,
+    @SerialName("load15") val load15: Double = 0.0,
+    @SerialName("procRunning") val procRunning: Int = 0,
+    @SerialName("procTotal") val procTotal: Int = 0,
+    @SerialName("memoryUsedBytes") val memoryUsedBytes: Long = 0,
+    @SerialName("memoryTotalBytes") val memoryTotalBytes: Long = 0,
+    @SerialName("memoryAvailableBytes") val memoryAvailableBytes: Long = 0,
+    @SerialName("memoryPercent") val memoryPercent: Double = 0.0,
+    @SerialName("swapUsedBytes") val swapUsedBytes: Long = 0,
+    @SerialName("swapTotalBytes") val swapTotalBytes: Long = 0,
+    @SerialName("appHeapUsedBytes") val appHeapUsedBytes: Long = 0,
+    @SerialName("appHeapMaxBytes") val appHeapMaxBytes: Long = 0,
+    @SerialName("appHeapPercent") val appHeapPercent: Double = 0.0,
+    @SerialName("nativeHeapUsedBytes") val nativeHeapUsedBytes: Long = 0,
+    @SerialName("nativeHeapTotalBytes") val nativeHeapTotalBytes: Long = 0,
+    @SerialName("gpuPercent") val gpuPercent: Double = 0.0,
+    @SerialName("gpuAvailable") val gpuAvailable: Boolean = false,
+    @SerialName("batteryLevel") val batteryLevel: Int = 0,
+    @SerialName("batteryCharging") val batteryCharging: Boolean = false,
+    @SerialName("batteryTemperatureC") val batteryTemperatureC: Double = 0.0,
+    @SerialName("batteryVoltageMv") val batteryVoltageMv: Int = 0,
+    @SerialName("batteryHealth") val batteryHealth: String = "",
+    @SerialName("batteryCurrentUa") val batteryCurrentUa: Int = 0,
+    @SerialName("networkConnected") val networkConnected: Boolean = false,
+    @SerialName("networkTransports") val networkTransports: String = "",
+    @SerialName("networkValidated") val networkValidated: Boolean = false,
+    @SerialName("networkRxBytes") val networkRxBytes: Long = 0,
+    @SerialName("networkTxBytes") val networkTxBytes: Long = 0,
+    @SerialName("networkRxBps") val networkRxBps: Long = 0,
+    @SerialName("networkTxBps") val networkTxBps: Long = 0,
+    @SerialName("networkLinkDownKbps") val networkLinkDownKbps: Int = 0,
+    @SerialName("networkLinkUpKbps") val networkLinkUpKbps: Int = 0,
+    @SerialName("networkUtilizationPercent") val networkUtilizationPercent: Double = 0.0,
+    @SerialName("containerRxBytes") val containerRxBytes: Long = 0,
+    @SerialName("containerTxBytes") val containerTxBytes: Long = 0,
+    @SerialName("containerRxBps") val containerRxBps: Long = 0,
+    @SerialName("containerTxBps") val containerTxBps: Long = 0,
+    @SerialName("containerRxErrors") val containerRxErrors: Long = 0,
+    @SerialName("containerTxErrors") val containerTxErrors: Long = 0,
+    @SerialName("containerRxDropped") val containerRxDropped: Long = 0,
+    @SerialName("containerTxDropped") val containerTxDropped: Long = 0,
+    // --- Device metrics v2.1: thermal, CPU detail, storage, power, posture ---
+    @SerialName("thermalStatus") val thermalStatus: Int = 0,
+    @SerialName("thermalHeadroom") val thermalHeadroom: Double = 0.0,
+    @SerialName("thermalZonesAvailable") val thermalZonesAvailable: Boolean = false,
+    @SerialName("thermalZones") val thermalZones: List<ThermalZoneEntry> = emptyList(),
+    @SerialName("cpuCorePercent") val cpuCorePercent: List<Double> = emptyList(),
+    @SerialName("cpuFreqAvailable") val cpuFreqAvailable: Boolean = false,
+    @SerialName("cpuFreqKHz") val cpuFreqKHz: List<Long> = emptyList(),
+    @SerialName("storageDataFreeBytes") val storageDataFreeBytes: Long = 0,
+    @SerialName("storageDataTotalBytes") val storageDataTotalBytes: Long = 0,
+    @SerialName("storageEmulatedFreeBytes") val storageEmulatedFreeBytes: Long = 0,
+    @SerialName("storageEmulatedTotalBytes") val storageEmulatedTotalBytes: Long = 0,
+    @SerialName("powerSaveMode") val powerSaveMode: Boolean = false,
+    @SerialName("deviceIdleMode") val deviceIdleMode: Boolean = false,
+    @SerialName("interactive") val interactive: Boolean = false,
+    @SerialName("displayWidthPx") val displayWidthPx: Int = 0,
+    @SerialName("displayHeightPx") val displayHeightPx: Int = 0,
+    @SerialName("displayDensityDpi") val displayDensityDpi: Int = 0,
+    @SerialName("displayRefreshRateHz") val displayRefreshRateHz: Double = 0.0,
+    @SerialName("lowRamDevice") val lowRamDevice: Boolean = false,
+    @SerialName("deviceLocked") val deviceLocked: Boolean = false,
+    @SerialName("rootDetected") val rootDetected: Boolean = false,
+    @SerialName("selinuxEnforcing") val selinuxEnforcing: Boolean = false,
+    @SerialName("emulator") val emulator: Boolean = false,
+    // --- Battery detail ---
+    @SerialName("batteryPlugged") val batteryPlugged: String = "",
+    @SerialName("batteryTechnology") val batteryTechnology: String = "",
+    @SerialName("batteryChargeCounterUah") val batteryChargeCounterUah: Int = 0,
+    @SerialName("batteryEnergyCounterNwh") val batteryEnergyCounterNwh: Int = 0,
+    // --- Extended memory / app health / own-process I/O ---
+    @SerialName("memoryCachedBytes") val memoryCachedBytes: Long = 0,
+    @SerialName("memoryBuffersBytes") val memoryBuffersBytes: Long = 0,
+    @SerialName("memorySlabBytes") val memorySlabBytes: Long = 0,
+    @SerialName("memoryDirtyBytes") val memoryDirtyBytes: Long = 0,
+    @SerialName("memoryWritebackBytes") val memoryWritebackBytes: Long = 0,
+    @SerialName("gcCount") val gcCount: Long = 0,
+    @SerialName("gcTimeMs") val gcTimeMs: Long = 0,
+    @SerialName("pssBytes") val pssBytes: Long = 0,
+    @SerialName("rssBytes") val rssBytes: Long = 0,
+    @SerialName("threadCount") val threadCount: Int = 0,
+    @SerialName("processReadBytes") val processReadBytes: Long = 0,
+    @SerialName("processWriteBytes") val processWriteBytes: Long = 0,
+    // --- Network detail ---
+    @SerialName("networkMetered") val networkMetered: Boolean = false,
+    @SerialName("wifiRssiDbm") val wifiRssiDbm: Int = 0,
+    @SerialName("wifiFrequencyMhz") val wifiFrequencyMhz: Int = 0,
+    @SerialName("networkInterfaces") val networkInterfaces: List<NetworkInterfaceEntry> = emptyList(),
+    // --- Privacy-gated (operator opt-in; empty/absent until granted) ---
+    @SerialName("appStorageAvailable") val appStorageAvailable: Boolean = false,
+    @SerialName("appStorage") val appStorage: List<AppStorageEntry> = emptyList(),
+    @SerialName("uidNetworkAvailable") val uidNetworkAvailable: Boolean = false,
+    @SerialName("uidNetworkRxBytes") val uidNetworkRxBytes: Long = 0,
+    @SerialName("uidNetworkTxBytes") val uidNetworkTxBytes: Long = 0,
+    @SerialName("installedAppsAvailable") val installedAppsAvailable: Boolean = false,
+    @SerialName("installedAppCount") val installedAppCount: Int = 0,
+    @SerialName("installedApps") val installedApps: List<String> = emptyList(),
+    @SerialName("wifiIdentityAvailable") val wifiIdentityAvailable: Boolean = false,
+    @SerialName("wifiSsid") val wifiSsid: String = "",
+    @SerialName("wifiBssid") val wifiBssid: String = "",
+    @SerialName("ipAddresses") val ipAddresses: String = "",
+    @SerialName("dnsServers") val dnsServers: String = "",
+    // --- Availability: distinguishes "blocked/unsupported" from a real 0/false ---
+    @SerialName("cpuAvailable") val cpuAvailable: Boolean = false,
+    @SerialName("loadAvailable") val loadAvailable: Boolean = false,
+    @SerialName("containerNetworkAvailable") val containerNetworkAvailable: Boolean = false,
+    @SerialName("selinuxAvailable") val selinuxAvailable: Boolean = false,
+    @SerialName("latitude") val latitude: Double = 0.0,
+    @SerialName("longitude") val longitude: Double = 0.0,
+    @SerialName("locationAccuracyM") val locationAccuracyM: Double = 0.0,
+    @SerialName("locationProvider") val locationProvider: String = "",
+    @SerialName("locationCountry") val locationCountry: String = "",
+    @SerialName("locationArea") val locationArea: String = "",
+    @SerialName("locationAt") val locationAt: Long = 0,
+    @SerialName("locationAvailable") val locationAvailable: Boolean = false,
     /**
      * The app version the device is currently running.
      *

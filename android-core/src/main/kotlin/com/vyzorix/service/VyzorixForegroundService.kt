@@ -17,6 +17,14 @@ import com.vyzorix.bridge.apis.SessionApi
 import com.vyzorix.bridge.apis.SmsReceivedApi
 import com.vyzorix.bridge.apis.UsbAttachApi
 import com.vyzorix.bridge.apis.UsbDetachApi
+import com.vyzorix.bridge.apis.UsbBulkApi
+import com.vyzorix.bridge.apis.UsbClaimApi
+import com.vyzorix.bridge.apis.UsbControlApi
+import com.vyzorix.bridge.apis.UsbControlTransferApi
+import com.vyzorix.bridge.apis.UsbDescriptorsApi
+import com.vyzorix.bridge.apis.UsbEventsApi
+import com.vyzorix.bridge.apis.UsbInterruptApi
+import com.vyzorix.bridge.apis.UsbReleaseApi
 import com.vyzorix.bridge.apis.UsbStateApi
 import com.vyzorix.capability.PtyBroker
 import com.vyzorix.capability.PtyError
@@ -24,6 +32,8 @@ import com.vyzorix.capability.PtyReader
 import com.vyzorix.capability.PtyRequest
 import com.vyzorix.capability.PtyResult
 import com.vyzorix.capability.usb.AndroidUsbHost
+import com.vyzorix.capability.usb.HostFdKeeper
+import com.vyzorix.capability.usb.OwnerServiceFdKeeper
 import com.vyzorix.capability.usb.UsbBroker
 import com.vyzorix.container.ProotLauncher
 import com.vyzorix.permissions.PermissionRequester
@@ -133,7 +143,16 @@ class VyzorixForegroundService : Service() {
     private fun start() {
         tokens = SessionTokenRegistry()
         broker = PtyBroker()
-        usbBroker = UsbBroker(AndroidUsbHost(this))
+        // The descriptors live in the `:usb` owner process so they survive a kill of
+        // this service; HostFdKeeper is the fallback when that process cannot bind.
+        val usbHost = com.vyzorix.capability.usb.UsbHosts.forContext(this)
+        // One client for both: descriptors live in the owner process, and so must
+        // every transfer, because the UsbDeviceConnection is what Binder cannot move.
+        val usbOwner = OwnerServiceFdKeeper(this, usbHost)
+        usbBroker = UsbBroker(usbHost, usbOwner, usbOwner)
+        // Published so the cloud-connector's USB_ATTACH executor uses the same
+        // broker: a second instance would hand out a second, unrevoable fd.
+        com.vyzorix.capability.usb.UsbBrokerProvider.install(usbBroker)
         smsReceived = SmsReceivedApi()
         bluetoothControl = BluetoothControlApi()
         // Register the receiver before the router serves `sms_received`, or the API
@@ -244,6 +263,15 @@ class VyzorixForegroundService : Service() {
         // any in-process caller, even though the container, the broker and the bridge were
         // all up.
         cloudLink = CloudLinkProvider.get()
+        if (cloudLink == null) {
+            // Bridge-only: a build with no cloud config, or one whose anchor would not
+            // parse. Said out loud because the alternative is a device that silently
+            // never enrolls and looks identical to one whose enroll failed.
+            Log.w(TAG, "no cloud link installed; running bridge-only (no enroll, no socket)")
+        } else {
+            Log.i(TAG, "starting the cloud link")
+        }
+
         cloudLink?.registerApis(router)
         val port = buildTerminalPort()
         cloudLink?.attachPtyPort(port)
@@ -457,6 +485,13 @@ class VyzorixForegroundService : Service() {
             .register(UsbStateApi.NAME, UsbStateApi(usbBroker))
             .register(UsbAttachApi.NAME, UsbAttachApi(usbBroker))
             .register(UsbDetachApi.NAME, UsbDetachApi(usbBroker))
+            .register(UsbEventsApi.NAME, UsbEventsApi(usbBroker))
+            .register(UsbClaimApi.NAME, UsbClaimApi(usbBroker))
+            .register(UsbReleaseApi.NAME, UsbReleaseApi(usbBroker))
+            .register(UsbControlTransferApi.NAME, UsbControlTransferApi(usbBroker))
+            .register(UsbBulkApi.NAME, UsbBulkApi(usbBroker))
+            .register(UsbInterruptApi.NAME, UsbInterruptApi(usbBroker))
+            .register(UsbDescriptorsApi.NAME, UsbDescriptorsApi(usbBroker))
             .register(SmsReceivedApi.NAME, smsReceived)
             .register(BluetoothControlApi.NAME, bluetoothControl)
     }

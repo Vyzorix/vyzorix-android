@@ -153,6 +153,80 @@ jobs:
           name: app-test-report
           path: app/build/reports/tests/testDebugUnitTest
 
+  emulator:
+    name: emulator — Google APIs (GMS) image + instrumented tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # `google_apis` is the image that carries Google Play services. The `default`
+      # image does not, so Firebase (FCM, App Check, Analytics) cannot initialise on
+      # it at all — every Firebase call fails with "no GMS". Installing the image
+      # here rather than letting the emulator action download it makes the intent
+      # explicit and keeps the download out of the timed test step.
+      - name: Set up Android SDK + NDK + Google APIs system image
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >-
+            platforms;android-34 build-tools;34.0.0 platform-tools
+            ndk;26.3.11579264 cmake;3.22.1
+            system-images;android-33;google_apis;x86_64
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # GitHub's Ubuntu runners expose /dev/kvm. Without this rule the device node is
+      # root-only, the emulator silently falls back to software emulation, and the
+      # job times out instead of failing with a message that says why.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm || { echo "no /dev/kvm on this runner"; exit 1; }
+          ls -l /dev/kvm
+
+      - name: Boot the emulator and run instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: >-
+            -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+            -no-snapshot -memory 3072
+          script: |
+            # Fail loudly if the image somehow booted without Play services: the
+            # tests would otherwise fail one by one with unrelated Firebase errors.
+            adb shell pm list packages | grep -q 'com.google.android.gms' \
+              || { echo "GMS is missing from this system image"; exit 1; }
+            adb shell pm list packages | grep -q 'com.google.android.gms' \
+              && echo "Play services present"
+
+            # `:app:buildVyzorixCli` cross-compiles the container CLI and needs the
+            # ARM toolchains; this job is about Firebase, not the container, so the
+            # archive is skipped rather than pulling in two more compilers.
+            ./gradlew :app:connectedDebugAndroidTest \
+              -ProotfsAbi=x86_64 \
+              -x buildVyzorixCli -x stageVyzorixCli \
+              --no-daemon --stacktrace
+
+      - name: Upload instrumented test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-report
+          path: '**/build/reports/androidTests/**'
+
   gate:
     name: gate — ktlint + detekt + dead code + unit tests + native gate
     runs-on: ubuntu-latest

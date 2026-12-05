@@ -2,6 +2,7 @@ package com.vyzorix.connector.secret
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import com.vyzorix.connector.identity.Signing
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -59,9 +60,27 @@ class SecretKey(
     private fun loadOrCreate(): KeyPair {
         keyStore.load(null)
 
-        (keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry)?.let { entry ->
-            return KeyPair(entry.certificate.publicKey, entry.privateKey)
+        // A Keystore entry can exist while its key material is unreadable: a crash
+        // mid-generation, a restored or rotated keystore, or a provider that lost the
+        // key. `getEntry` then *throws* (KeyStore$PrivateKeyEntry: "invalid null
+        // input") rather than returning null, and an uncaught throw here took the
+        // whole cloud connection down — the app fell back to bridge-only and never
+        // enrolled, with the cause three stack frames away from the symptom.
+        //
+        // Treat it as "no key": delete the alias and generate a fresh pair. The only
+        // loss is the ability to open secrets wrapped to the old key, which were
+        // already unopenable.
+        val existing =
+            runCatching { keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry }
+                .onFailure { Log.w(TAG, "keystore entry '$alias' is unreadable; regenerating", it) }
+                .getOrNull()
+
+        existing?.privateKey?.let { private ->
+            return KeyPair(existing.certificate.publicKey, private)
         }
+
+        // Generate refuses an existing alias, so a null-key entry must go first.
+        runCatching { keyStore.deleteEntry(alias) }
 
         KeyPairGenerator
             .getInstance(KeyProperties.KEY_ALGORITHM_RSA, ANDROID_KEYSTORE)
@@ -77,13 +96,19 @@ class SecretKey(
                 )
             }.generateKeyPair()
 
-        val entry = keyStore.getEntry(alias, null) as KeyStore.PrivateKeyEntry
+        val entry =
+            keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry
+                ?: throw IllegalStateException(
+                    "keystore did not yield a keypair for '$alias' after generation",
+                )
 
         return KeyPair(entry.certificate.publicKey, entry.privateKey)
     }
 
     companion object {
         const val DEFAULT_ALIAS = "vyzorix.secret"
+
+        private const val TAG = "SecretKey"
 
         /** The Android Keystore provider name. */
         const val ANDROID_KEYSTORE = "AndroidKeyStore"

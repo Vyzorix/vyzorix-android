@@ -153,6 +153,15 @@ Status SendFds(int socket_fd, const int *fds, size_t fd_count, char *detail, siz
 Status ReceiveFds(int socket_fd, int timeout_ms, FdMessage *out_message, char *detail,
                   size_t detail_size);
 
+// Sends descriptors *and* a payload in one message.
+//
+// The bridge frames are length-prefixed, so the receiver must see the frame and
+// the descriptor arrive together: splitting them into two sendmsg calls would let
+// a concurrent writer interleave and leave the client unable to tell which frame
+// the descriptor belongs to. One message, one frame, one fd.
+Status SendFdsWithPayload(int socket_fd, const void *payload, size_t payload_len, const int *fds,
+                          size_t fd_count, char *detail, size_t detail_size);
+
 // Creates, binds and listens on an AF_UNIX stream socket in the *filesystem*
 // namespace at `path`, returning the listening fd in `*out_fd`. A stale node at
 // `path` is unlinked first, since a crashed process leaves the node behind and

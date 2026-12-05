@@ -33,6 +33,13 @@ class ApiCall(
 class ApiOutcome private constructor(
     val json: String?,
     val error: BridgeError?,
+    /**
+     * A descriptor the server attaches to this response's frame, or null.
+     *
+     * Only `usb_attach` sets it, and only when the caller asked with `passFd`.
+     * The app keeps its own copy; the kernel duplicates this one into the client.
+     */
+    val fd: Int? = null,
 ) {
     val isOk: Boolean get() = error == null
 
@@ -40,6 +47,12 @@ class ApiOutcome private constructor(
         fun ok(json: String): ApiOutcome = ApiOutcome(json, null)
 
         fun ok(fields: JSONObject): ApiOutcome = ApiOutcome(fields.toString(), null)
+
+        /** A response that also grants [fd] to the caller. */
+        fun okWithFd(
+            fields: JSONObject,
+            fd: Int,
+        ): ApiOutcome = ApiOutcome(fields.toString(), null, fd)
 
         fun fail(
             kind: String,

@@ -7,6 +7,11 @@ plugins {
 }
 
 android {
+    buildFeatures {
+        // IUsbOwner: the USB owner process contract.
+        aidl = true
+    }
+
     namespace = "com.vyzorix"
     compileSdk =
         libs.versions.android.compileSdk

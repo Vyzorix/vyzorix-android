@@ -3,7 +3,7 @@
   Network security policy.
 
   The default is the platform default: cleartext HTTP is refused, TLS required.
-  That is correct for the fleet, which talks to the server over HTTPS.
+  That is correct for the estate, which talks to the server over HTTPS.
 
   The exception is the emulator's host loopback (10.0.2.2) and localhost, which
   exist only for local development against a server on the developer's machine

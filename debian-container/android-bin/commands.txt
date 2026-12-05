@@ -47,6 +47,7 @@ network_interfaces       net ifaces
 usb_state                usb state
 usb_attach               usb attach
 usb_detach               usb detach
+usb_events               usb events
 usb_control              usb ctrl
 
 # --- Telephony / messaging ---
@@ -128,3 +129,9 @@ audio_state              audio
 wallpaper                wallpaper
 logcat                   logcat
 session                  session
+usb_claim                usb claim
+usb_release              usb release
+usb_bulk                 usb bulk
+usb_interrupt            usb intr
+usb_descriptors          usb desc
+usb_control_transfer     usb ctl

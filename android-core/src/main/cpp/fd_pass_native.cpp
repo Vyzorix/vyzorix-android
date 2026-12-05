@@ -97,6 +97,71 @@ Status SendFds(int socket_fd, const int *fds, size_t fd_count, char *detail, siz
     return Status::Ok;
 }
 
+Status SendFdsWithPayload(int socket_fd, const void *payload, size_t payload_len, const int *fds,
+                          size_t fd_count, char *detail, size_t detail_size) {
+    if (socket_fd < 0 || payload == nullptr || payload_len == 0 ||
+        (fds == nullptr && fd_count > 0)) {
+        SetMessage(detail, detail_size, "invalid argument");
+        return Status::InvalidArgument;
+    }
+    if (fd_count > 8) {
+        SetMessage(detail, detail_size, "too many fds for one message");
+        return Status::InvalidArgument;
+    }
+
+    struct msghdr msg {};
+    struct iovec io {};
+
+    io.iov_base = const_cast<void *>(payload);
+    io.iov_len = payload_len;
+    msg.msg_iov = &io;
+    msg.msg_iovlen = 1;
+
+    char control[CMSG_SPACE(sizeof(int) * 8)];
+    memset(control, 0, sizeof(control));
+
+    if (fd_count > 0) {
+        msg.msg_control = control;
+        msg.msg_controllen = CMSG_SPACE(sizeof(int) * fd_count);
+
+        struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
+        cmsg->cmsg_level = SOL_SOCKET;
+        cmsg->cmsg_type = SCM_RIGHTS;
+        cmsg->cmsg_len = CMSG_LEN(sizeof(int) * fd_count);
+        memcpy(CMSG_DATA(cmsg), fds, sizeof(int) * fd_count);
+    }
+
+    size_t sent_total = 0;
+    while (sent_total < payload_len) {
+        struct msghdr part = msg;
+        struct iovec part_io = io;
+        part_io.iov_base = static_cast<char *>(io.iov_base) + sent_total;
+        part_io.iov_len = payload_len - sent_total;
+        part.msg_iov = &part_io;
+
+        // The descriptor must ride the *first* message only; sending it again
+        // would duplicate the fd into the receiver a second time.
+        if (sent_total > 0) {
+            part.msg_control = nullptr;
+            part.msg_controllen = 0;
+        }
+
+        ssize_t sent = -1;
+        do {
+            sent = sendmsg(socket_fd, &part, 0);
+        } while (sent < 0 && errno == EINTR);
+
+        if (sent <= 0) {
+            SetDetail(detail, detail_size, "sendmsg");
+            return Status::FdPassFailed;
+        }
+
+        sent_total += static_cast<size_t>(sent);
+    }
+
+    return Status::Ok;
+}
+
 Status ReceiveFds(int socket_fd, int timeout_ms, FdMessage *out_message, char *detail,
                   size_t detail_size) {
     if (socket_fd < 0 || out_message == nullptr) {

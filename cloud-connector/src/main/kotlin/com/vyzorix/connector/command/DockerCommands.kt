@@ -11,7 +11,7 @@ import com.vyzorix.container.runtime.RuntimeProvisioner
  *
  * Enabling docker needs three assets that are not in the APK (the userspace, gVisor
  * and the engine). The bridge API `container_runtime_set` can do it from inside the
- * device, but a fleet operator has no shell there — so the same provisioning is
+ * device, but a estate operator has no shell there — so the same provisioning is
  * reachable as a command the server dispatches.
  *
  * ## Why `DOCKER_ENABLE` blocks
