@@ -227,6 +227,13 @@ class AdminApisLiveTest {
         assertTrue(status.has("cameraDisabled"))
         assertTrue(status.has("keyguardDisabledFeatures"))
 
+        // Setting a policy needs device-owner or active-admin rights; a bare emulator
+        // has neither, and no change to this code can grant them.
+        assumeTrue(
+            "neither device owner nor admin: policy actions cannot be exercised",
+            status.getBoolean("isDeviceOwner") || status.getBoolean("isActiveAdmin"),
+        )
+
         // The benign policy actions, exercised live: set a camera policy and read it back.
         val camera =
             call(
