@@ -31,8 +31,5 @@ data class TelemetryPolicy(
                 deviceLocation = prefs.getBoolean("deviceLocation", true),
             )
         }
-
-        /** Everything on. Tests and explicit operator overrides use this. */
-        fun allEnabled(): TelemetryPolicy = TelemetryPolicy(true, true, true, true, true)
     }
 }

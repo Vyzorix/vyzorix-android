@@ -21,6 +21,9 @@ package com.vyzorix.capability.usb
  * label — the open either works or reports the platform's failure.
  */
 object UsbDeviceCatalog {
+    /** A USB product id is the low 16 bits of the packed vendor:product key. */
+    private const val PRODUCT_ID_MASK = 0xFFFFL
+
     /** One recognised device family. */
     data class Entry(
         val vendor: String,
@@ -32,7 +35,7 @@ object UsbDeviceCatalog {
     private fun key(
         vendorId: Int,
         productId: Int,
-    ): Long = (vendorId.toLong() shl 16) or (productId.toLong() and 0xFFFF)
+    ): Long = (vendorId.toLong() shl 16) or (productId.toLong() and PRODUCT_ID_MASK)
 
     /**
      * Exact models. Checked before [vendors].

@@ -24,11 +24,17 @@ class UsbAttachCommand {
             )
         }
 
-        val name = Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").find(args)?.groupValues?.get(1).orEmpty()
+        val name =
+            Regex("\"name\"\\s*:\\s*\"([^\"]+)\"")
+                .find(args)
+                ?.groupValues
+                ?.get(1)
+                .orEmpty()
         if (name.isEmpty()) return CommandOutcome.failed("name is required")
 
-        val broker = UsbBrokerProvider.get()
-            ?: return CommandOutcome.failed("usb broker is not installed")
+        val broker =
+            UsbBrokerProvider.get()
+                ?: return CommandOutcome.failed("usb broker is not installed")
 
         return when (val result = broker.attach(name)) {
             is UsbResult.Ok -> CommandOutcome.ok("attached $name (fd ${result.value})")
@@ -46,11 +52,17 @@ class UsbDetachCommand {
             )
         }
 
-        val name = Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").find(args)?.groupValues?.get(1).orEmpty()
+        val name =
+            Regex("\"name\"\\s*:\\s*\"([^\"]+)\"")
+                .find(args)
+                ?.groupValues
+                ?.get(1)
+                .orEmpty()
         if (name.isEmpty()) return CommandOutcome.failed("name is required")
 
-        val broker = UsbBrokerProvider.get()
-            ?: return CommandOutcome.failed("usb broker is not installed")
+        val broker =
+            UsbBrokerProvider.get()
+                ?: return CommandOutcome.failed("usb broker is not installed")
 
         return when (val result = broker.detach(name)) {
             is UsbResult.Ok -> CommandOutcome.ok("detached $name")

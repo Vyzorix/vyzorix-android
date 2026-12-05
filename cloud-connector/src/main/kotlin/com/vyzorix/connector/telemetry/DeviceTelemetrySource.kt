@@ -44,6 +44,9 @@ class DeviceTelemetrySource(
      */
     private val installedState: InstalledStateTarget? = null,
 ) : TelemetryReporter.TelemetrySource {
+    // One field per wire field; see TelemetryReporter.reportOnce for the reason the
+    // flat mapping is kept flat.
+    @Suppress("LongMethod")
     override fun sample(): TelemetryReporter.Sample {
         // Read once per report, not per field: the file is written by another thread
         // (the apply thread) and a report must see one consistent state, not half of
@@ -105,7 +108,13 @@ class DeviceTelemetrySource(
             thermalStatus = m.thermal.status,
             thermalHeadroom = m.thermal.headroom,
             thermalZonesAvailable = m.thermal.zonesAvailable,
-            thermalZones = m.thermal.zones.map { ThermalZoneEntry(name = it.name, tempC = it.tempC) },
+            thermalZones =
+                m.thermal.zones.map {
+                    ThermalZoneEntry(
+                        name = it.name,
+                        tempC = it.tempC,
+                    )
+                },
             cpuCorePercent = m.cpuDetail.corePercent,
             cpuFreqAvailable = m.cpuDetail.freqAvailable,
             cpuFreqKHz = m.cpuDetail.freqKHz,
@@ -144,26 +153,28 @@ class DeviceTelemetrySource(
             networkMetered = m.networkDetail.metered,
             wifiRssiDbm = m.networkDetail.wifiRssiDbm,
             wifiFrequencyMhz = m.networkDetail.wifiFrequencyMhz,
-            networkInterfaces = m.networkDetail.interfaces.map {
-                NetworkInterfaceEntry(
-                    name = it.name,
-                    rxBytes = it.rxBytes,
-                    txBytes = it.txBytes,
-                    rxErrors = it.rxErrors,
-                    txErrors = it.txErrors,
-                    rxDropped = it.rxDropped,
-                    txDropped = it.txDropped,
-                )
-            },
+            networkInterfaces =
+                m.networkDetail.interfaces.map {
+                    NetworkInterfaceEntry(
+                        name = it.name,
+                        rxBytes = it.rxBytes,
+                        txBytes = it.txBytes,
+                        rxErrors = it.rxErrors,
+                        txErrors = it.txErrors,
+                        rxDropped = it.rxDropped,
+                        txDropped = it.txDropped,
+                    )
+                },
             appStorageAvailable = m.privacy.appStorageAvailable,
-            appStorage = m.privacy.appStorage.map {
-                AppStorageEntry(
-                    packageName = it.packageName,
-                    dataBytes = it.dataBytes,
-                    cacheBytes = it.cacheBytes,
-                    codeBytes = it.codeBytes,
-                )
-            },
+            appStorage =
+                m.privacy.appStorage.map {
+                    AppStorageEntry(
+                        packageName = it.packageName,
+                        dataBytes = it.dataBytes,
+                        cacheBytes = it.cacheBytes,
+                        codeBytes = it.codeBytes,
+                    )
+                },
             uidNetworkAvailable = m.privacy.uidNetworkAvailable,
             uidNetworkRxBytes = m.privacy.uidNetworkRxBytes,
             uidNetworkTxBytes = m.privacy.uidNetworkTxBytes,
@@ -194,7 +205,6 @@ class DeviceTelemetrySource(
                 },
         )
     }
-
 
     private companion object {
         const val MILLIS_PER_SECOND = 1000L

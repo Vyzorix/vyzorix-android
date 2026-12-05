@@ -576,7 +576,14 @@ val stageVyzorixCli by tasks.registering {
     // task off leaves the previous output in the assets srcDir, and mergeAssets keeps
     // shipping it. That is how an arm64 CLI reached an x86_64 device and the container
     // supervisor died with SIGILL.
-    onlyIf { bundleVyzorixCli() || destDir.get().file(destName).asFile.exists() }
+    onlyIf {
+        bundleVyzorixCli() ||
+            destDir
+                .get()
+                .file(destName)
+                .asFile
+                .exists()
+    }
     if (bundleVyzorixCli()) {
         inputs.file(sourceProvider)
     }

@@ -1,9 +1,19 @@
 package com.vyzorix.connector.telemetry
 
-/**
+/*
  * Pure parsers for the kernel files the telemetry collector reads. Kept free of
  * Android types so they can be unit-tested on the JVM with fixtures.
  */
+
+// `/proc/stat` fields: user nice system idle iowait; the rest are newer.
+private const val STAT_MIN_FIELDS = 5
+private const val STAT_IDLE_INDEX = 3
+private const val STAT_IOWAIT_INDEX = 4
+
+// `/proc/net/dev` transmit counters, per the kernel's column order.
+private const val NETDEV_TX_ERRORS_INDEX = 10
+private const val NETDEV_TX_DROPPED_INDEX = 11
+
 data class CpuTimes(
     val totalJiffies: Long,
     val idleJiffies: Long,
@@ -58,10 +68,11 @@ fun parseProcStatPerCore(text: String): List<CpuTimes> =
 
 private fun cpuTimesOf(line: String): CpuTimes? {
     val fields = line.trim().split(Regex("\\s+"))
-    if (fields.size < 5) return null
+    if (fields.size < STAT_MIN_FIELDS) return null
     val values = fields.drop(1).mapNotNull { it.toLongOrNull() }
     if (values.isEmpty()) return null
-    val idle = (values.getOrNull(3) ?: 0L) + (values.getOrNull(4) ?: 0L)
+    val idle =
+        (values.getOrNull(STAT_IDLE_INDEX) ?: 0L) + (values.getOrNull(STAT_IOWAIT_INDEX) ?: 0L)
     return CpuTimes(totalJiffies = values.sum(), idleJiffies = idle)
 }
 
@@ -134,15 +145,17 @@ fun parseProcNetDev(text: String): Map<String, NetDevStats> {
         if (name.isEmpty()) continue
         val fields = line.substring(colon + 1).trim().split(Regex("\\s+"))
         if (fields.size < 16) continue
+
         fun at(index: Int): Long = fields.getOrNull(index)?.toLongOrNull() ?: 0L
-        result[name] = NetDevStats(
-            rxBytes = at(0),
-            rxErrors = at(2),
-            rxDropped = at(3),
-            txBytes = at(8),
-            txErrors = at(10),
-            txDropped = at(11),
-        )
+        result[name] =
+            NetDevStats(
+                rxBytes = at(0),
+                rxErrors = at(2),
+                rxDropped = at(3),
+                txBytes = at(8),
+                txErrors = at(NETDEV_TX_ERRORS_INDEX),
+                txDropped = at(NETDEV_TX_DROPPED_INDEX),
+            )
     }
     return result
 }

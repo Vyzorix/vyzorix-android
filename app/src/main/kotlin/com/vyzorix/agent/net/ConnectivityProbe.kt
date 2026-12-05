@@ -51,7 +51,7 @@ object ConnectivityProbe {
                     val latency = System.currentTimeMillis() - started
                     val serverTime = connection.getHeaderFieldDate("Date", 0L)
                     val skew = if (serverTime > 0) serverTime - System.currentTimeMillis() else 0L
-                    val online = status == 204
+                    val online = status == HTTP_NO_CONTENT
 
                     val json =
                         buildString {
@@ -93,4 +93,5 @@ object ConnectivityProbe {
     }
 
     private const val TIMEOUT_MS = 5_000
+    private const val HTTP_NO_CONTENT = 204
 }

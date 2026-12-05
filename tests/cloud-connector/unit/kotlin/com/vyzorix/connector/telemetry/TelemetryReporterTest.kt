@@ -208,11 +208,19 @@ class TelemetryReporterTest {
                     networkMetered = false,
                     wifiRssiDbm = -55,
                     wifiFrequencyMhz = 5180,
-                    networkInterfaces = listOf(NetworkInterfaceEntry(name = "wlan0", rxBytes = 5, txBytes = 6)),
+                    networkInterfaces =
+                        listOf(
+                            NetworkInterfaceEntry(name = "wlan0", rxBytes = 5, txBytes = 6),
+                        ),
                     appStorageAvailable = true,
                     appStorage =
                         listOf(
-                            AppStorageEntry(packageName = "com.example", dataBytes = 7, cacheBytes = 8, codeBytes = 9),
+                            AppStorageEntry(
+                                packageName = "com.example",
+                                dataBytes = 7,
+                                cacheBytes = 8,
+                                codeBytes = 9,
+                            ),
                         ),
                     installedAppsAvailable = true,
                     installedAppCount = 3,

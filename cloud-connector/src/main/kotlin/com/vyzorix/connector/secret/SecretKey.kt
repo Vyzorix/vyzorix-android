@@ -98,9 +98,7 @@ class SecretKey(
 
         val entry =
             keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry
-                ?: throw IllegalStateException(
-                    "keystore did not yield a keypair for '$alias' after generation",
-                )
+                ?: error("keystore did not yield a keypair for '$alias' after generation")
 
         return KeyPair(entry.certificate.publicKey, entry.privateKey)
     }

@@ -8,10 +8,10 @@ import android.os.IBinder
 import android.util.Base64
 import android.util.Log
 import com.vyzorix.capability.NativePty
-import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 /**
  * Routes descriptors and transfers to the `:usb` owner process, with a coherent
@@ -74,6 +74,20 @@ class OwnerServiceFdKeeper(
                 Log.w(TAG, "usb owner disconnected")
             }
         }
+
+    /**
+     * Binds the owner ahead of the first API call.
+     *
+     * Called from the service on startup, on its own thread: the first `usb_*` call
+     * should not pay a cold process start, and a failed warm-up is harmless because
+     * every call retries (after [RETRY_AFTER_MS]).
+     */
+    fun warmUp() {
+        Thread({ service() }, "usb-owner-warmup").apply {
+            isDaemon = true
+            start()
+        }
+    }
 
     private fun service(): IUsbOwner? {
         owner?.let { return it }
@@ -141,12 +155,13 @@ class OwnerServiceFdKeeper(
             return
         }
 
-        val svc = owner ?: run {
-            // Owner gone: the fd it handed us is still ours to close.
-            runCatching { NativePty.closeFd(fd) }
+        val svc =
+            owner ?: run {
+                // Owner gone: the fd it handed us is still ours to close.
+                runCatching { NativePty.closeFd(fd) }
 
-            return
-        }
+                return
+            }
 
         runCatching { svc.closeDevice(name) }
         runCatching { NativePty.closeFd(fd) }
@@ -164,7 +179,11 @@ class OwnerServiceFdKeeper(
         if (local(name)) {
             localOperations.claim(name, interfaceId, force)
         } else {
-            forwardUnit(name, UsbOperationRunner.CLAIM, JSONObject().put("interfaceId", interfaceId).put("force", force))
+            forwardUnit(
+                name,
+                UsbOperationRunner.CLAIM,
+                JSONObject().put("interfaceId", interfaceId).put("force", force),
+            )
         }
 
     override fun releaseInterface(
@@ -174,7 +193,11 @@ class OwnerServiceFdKeeper(
         if (local(name)) {
             localOperations.releaseInterface(name, interfaceId)
         } else {
-            forwardUnit(name, UsbOperationRunner.RELEASE, JSONObject().put("interfaceId", interfaceId))
+            forwardUnit(
+                name,
+                UsbOperationRunner.RELEASE,
+                JSONObject().put("interfaceId", interfaceId),
+            )
         }
 
     override fun control(
@@ -246,7 +269,9 @@ class OwnerServiceFdKeeper(
         val svc = service() ?: return ownerUnavailable()
 
         return runCatching {
-            when (val reply = UsbEnvelope.parse(svc.transfer(name, UsbOperationRunner.DESCRIPTORS, "{}"))) {
+            val reply =
+                UsbEnvelope.parse(svc.transfer(name, UsbOperationRunner.DESCRIPTORS, "{}"))
+            when (reply) {
                 is UsbResult.Ok ->
                     reply.value.text?.let { UsbResult.Ok(it) }
                         ?: UsbResult.Err(UsbError(UsbError.Kind.INTERNAL, "owner returned no text"))
@@ -284,7 +309,9 @@ class OwnerServiceFdKeeper(
             when (val reply = UsbEnvelope.parse(svc.transfer(name, op, args.toString()))) {
                 is UsbResult.Ok ->
                     reply.value.data?.let { UsbResult.Ok(it) }
-                        ?: UsbResult.Err(UsbError(UsbError.Kind.INTERNAL, "owner returned no bytes"))
+                        ?: UsbResult.Err(
+                            UsbError(UsbError.Kind.INTERNAL, "owner returned no bytes"),
+                        )
 
                 is UsbResult.Err -> reply
             }
@@ -301,7 +328,12 @@ class OwnerServiceFdKeeper(
 
     private companion object {
         const val TAG = "UsbOwnerKeeper"
-        const val BIND_TIMEOUT_MS = 2_000L
+        // Generous on purpose: the first bind crosses a process start, which on a
+        // slow device (or an emulator without acceleration) can take seconds. A
+        // short timeout does not fail loudly — it silently falls back to opening in
+        // this process, and then remote-only APIs like descriptors report
+        // "owner not available" while attach appears to work.
+        const val BIND_TIMEOUT_MS = 10_000L
 
         /** How long a failed bind is remembered before it is retried. */
         const val RETRY_AFTER_MS = 30_000L

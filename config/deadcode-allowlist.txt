@@ -90,3 +90,28 @@ kotlin-unused-decl:onCapabilitiesChanged  # platform-invoked NetworkCallback ove
 # code: the platform calls it when the user tries to remove the admin, to show the
 # warning it returns. Nothing in this repository calls it.
 kotlin-unused-decl:onDisableRequested     # platform-invoked DeviceAdminReceiver override
+
+# --- USB host surface ---
+# `UsbHost` is the fake-able seam over `UsbManager`. Its members carry default
+# bodies (`unsupported()`) so a test fake implements only what it exercises, which
+# means the parameters are declared for the implementation that the gate cannot
+# see. Removing them would break the one contract the broker codes against.
+kotlin-unused-param:force        # UsbHost.claim: detaches a kernel driver (implemented by the host)
+kotlin-unused-param:interfaceId  # UsbHost.claim/release: which interface the claim covers
+kotlin-unused-param:spec         # UsbHost.control: the parsed control-transfer spec
+kotlin-unused-param:endpoint     # UsbHost.bulk/interrupt: the endpoint address
+kotlin-unused-param:name         # UsbHost.open/bulk/...: the device name the caller addressed
+kotlin-unused-param:sinceSeq     # UsbHost.events: replay floor for hot-plug events
+
+# The USB owner service's connection callback is invoked by the framework, not by
+# our code: the platform calls onServiceDisconnected when the owner process dies.
+# Nothing here calls it, and without it a stale owner would be used after death.
+kotlin-unused-decl:onServiceDisconnected  # platform-invoked ServiceConnection override
+
+# FirebaseMessagingService overrides are invoked by Play services, never by our code.
+kotlin-unused-decl:onNewToken          # platform-invoked token-rotation override
+kotlin-unused-decl:onMessageReceived   # platform-invoked push-receive override
+
+# AppCheckToken is abstract; getExpireTimeMillis is a required override with no
+# in-repo caller (the SDK reads it).
+kotlin-unused-decl:getExpireTimeMillis  # required override; the App Check SDK reads it

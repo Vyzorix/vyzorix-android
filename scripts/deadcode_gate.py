@@ -383,6 +383,12 @@ def analyse_kotlin(findings: list[Finding], allow: set[str]) -> set[str]:
                     continue
                 if re.search(rf"\$\{{?{re.escape(pname)}\b", raw_body):
                     continue
+                # A use inside a template expression — `${jsonEscape(token)}` — is
+                # still a use; the pattern above only catches the bare `${name}`.
+                if re.search(rf"\$\{{[^}}]*\b{re.escape(pname)}\b", raw_body):
+                    continue
+                if f"kotlin-unused-param:{pname}" in allow:
+                    continue
                 line = text[: fn.start()].count("\n") + 1
                 findings.append(
                     Finding("kotlin-unused-param", pname, path, line, "parameter unused in body")

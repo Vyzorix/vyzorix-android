@@ -33,6 +33,8 @@
 bluetooth_state          bt state
 bluetooth_control        bt ctrl
 wireless_debug        wdbg
+adb_shell                wdbg shell
+adb_shell_set            wdbg set
 wifi_state               wifi state
 wifi_control             wifi ctrl
 nfc_state                nfc

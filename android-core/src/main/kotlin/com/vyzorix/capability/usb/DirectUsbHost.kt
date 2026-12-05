@@ -1,9 +1,9 @@
 package com.vyzorix.capability.usb
 
 import android.util.Log
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
  * A [UsbHost] that talks to `/dev/bus/usb` directly, for rooted devices.
@@ -21,6 +21,13 @@ import java.io.File
  * libusb drives the device. Adding `USBDEVFS_*` ioctls here would duplicate
  * libusb for no benefit, and a claim made on this side would block the
  * container's own `claimInterface` — usbfs tracks claims per device, not per fd.
+ *
+ * ## Verification
+ *
+ * This is the path the USB pillar was verified on hardware through: enumeration,
+ * `open()`, descriptors, attach/detach, the `SCM_RIGHTS` handover and
+ * `libusb_wrap_sys_device` in the container were all exercised against real
+ * `/dev/bus/usb` nodes. See `doc/USB_PILLAR.md`.
  *
  * That is why [claim], [control], [bulk] and [interrupt] report `UNSUPPORTED`
  * with a message that says where to go instead, rather than failing obscurely.
@@ -54,12 +61,13 @@ class DirectUsbHost(
                             entry.manufacturer,
                         ),
                     kernelDriver =
-                        UsbDeviceCatalog.expectedKernelDriver(
-                            entry.vendorId,
-                            entry.deviceClass,
-                            emptyList(),
-                            entry.productId,
-                        ).orEmpty(),
+                        UsbDeviceCatalog
+                            .expectedKernelDriver(
+                                entry.vendorId,
+                                entry.deviceClass,
+                                emptyList(),
+                                entry.productId,
+                            ).orEmpty(),
                 ),
             )
         }
@@ -92,7 +100,11 @@ class DirectUsbHost(
     override fun close(name: String) {
         val fd = openFds.remove(name) ?: return
         // adoptFd takes ownership, so close() is what actually releases the fd.
-        runCatching { android.os.ParcelFileDescriptor.adoptFd(fd).close() }
+        runCatching {
+            android.os.ParcelFileDescriptor
+                .adoptFd(fd)
+                .close()
+        }
     }
 
     override fun descriptors(name: String): UsbResult<String> {
@@ -101,21 +113,23 @@ class DirectUsbHost(
                 ?: return UsbResult.Err(UsbError(UsbError.Kind.NO_SUCH_DEVICE, name))
 
         return UsbResult.Ok(
-            (JSONObject()
-                .put("name", entry.name)
-                .put("vendorId", entry.vendorId)
-                .put("productId", entry.productId)
-                .put("deviceClass", entry.deviceClass)
-                .put("manufacturer", entry.manufacturer)
-                .put("product", entry.product)
-                .put("serial", entry.serial)
-                .put("busnum", entry.bus)
-                .put("devnum", entry.device)
-                .put("interfaces", entry.interfaceCount)
-                // Deliberately not the endpoint tree: this path hands the fd to
-                // libusb, which reads the descriptors itself.
-                .put("configurations", JSONArray())
-                .put("source", "sysfs")).toString(),
+            (
+                JSONObject()
+                    .put("name", entry.name)
+                    .put("vendorId", entry.vendorId)
+                    .put("productId", entry.productId)
+                    .put("deviceClass", entry.deviceClass)
+                    .put("manufacturer", entry.manufacturer)
+                    .put("product", entry.product)
+                    .put("serial", entry.serial)
+                    .put("busnum", entry.bus)
+                    .put("devnum", entry.device)
+                    .put("interfaces", entry.interfaceCount)
+                    // Deliberately not the endpoint tree: this path hands the fd to
+                    // libusb, which reads the descriptors itself.
+                    .put("configurations", JSONArray())
+                    .put("source", "sysfs")
+            ).toString(),
         )
     }
 
@@ -200,7 +214,8 @@ class DirectUsbHost(
                 serial = readString(dir, "serial").orEmpty(),
                 // Interface directories live beside the device dir (`1-2:1.0`),
                 // not inside it.
-                interfaceCount = base.listFiles()?.count { it.name.startsWith("${dir.name}:") } ?: 0,
+                interfaceCount =
+                    base.listFiles()?.count { it.name.startsWith("${dir.name}:") } ?: 0,
             )
         }
     }
@@ -208,7 +223,10 @@ class DirectUsbHost(
     private fun readString(
         dir: File,
         name: String,
-    ): String? = runCatching { File(dir, name).readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    ): String? =
+        runCatching { File(dir, name).readText().trim() }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
 
     private fun readInt(
         dir: File,

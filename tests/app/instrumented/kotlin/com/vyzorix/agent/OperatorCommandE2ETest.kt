@@ -125,6 +125,7 @@ class OperatorCommandE2ETest {
         val opened =
             port.open(
                 sessionId = sessionId,
+                identity = null,
                 rows = 24,
                 cols = 200,
                 onOutput = { _, bytes -> output += bytes },

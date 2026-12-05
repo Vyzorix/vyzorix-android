@@ -207,18 +207,15 @@ jobs:
           script: |
             # Fail loudly if the image somehow booted without Play services: the
             # tests would otherwise fail one by one with unrelated Firebase errors.
-            adb shell pm list packages | grep -q 'com.google.android.gms' \
-              || { echo "GMS is missing from this system image"; exit 1; }
-            adb shell pm list packages | grep -q 'com.google.android.gms' \
-              && echo "Play services present"
+            # Each command stays on one line: the runner executes the script line
+            # by line, so a trailing backslash is passed through literally.
+            if ! adb shell pm list packages | grep -q 'com.google.android.gms'; then echo "GMS is missing from this system image"; exit 1; fi
+            echo "Play services present"
 
             # `:app:buildVyzorixCli` cross-compiles the container CLI and needs the
             # ARM toolchains; this job is about Firebase, not the container, so the
             # archive is skipped rather than pulling in two more compilers.
-            ./gradlew :app:connectedDebugAndroidTest \
-              -ProotfsAbi=x86_64 \
-              -x buildVyzorixCli -x stageVyzorixCli \
-              --no-daemon --stacktrace
+            ./gradlew :app:connectedDebugAndroidTest -ProotfsAbi=x86_64 -x buildVyzorixCli -x stageVyzorixCli --no-daemon --stacktrace
 
       - name: Upload instrumented test report on failure
         if: failure()

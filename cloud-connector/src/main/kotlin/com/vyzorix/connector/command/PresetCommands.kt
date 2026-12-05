@@ -33,8 +33,9 @@ object PresetCommands {
      */
     fun wakeUp(): CommandExecutor =
         CommandExecutor { _ ->
-            val link = CloudLinkProvider.get()
-                ?: return@CommandExecutor CommandOutcome.failed("cloud link is not installed")
+            val link =
+                CloudLinkProvider.get()
+                    ?: return@CommandExecutor CommandOutcome.failed("cloud link is not installed")
 
             Thread {
                 runCatching {
@@ -55,8 +56,9 @@ object PresetCommands {
      */
     fun wakeUpdater(): CommandExecutor =
         CommandExecutor { _ ->
-            val link = CloudLinkProvider.get()
-                ?: return@CommandExecutor CommandOutcome.failed("cloud link is not installed")
+            val link =
+                CloudLinkProvider.get()
+                    ?: return@CommandExecutor CommandOutcome.failed("cloud link is not installed")
 
             Thread {
                 runCatching {
@@ -94,8 +96,7 @@ object PresetCommands {
         }
     }
 
-    private fun escape(s: String): String =
-        s.replace("\\", "\\\\").replace("\"", "\\\"")
+    private fun escape(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private const val TAG = "PresetCommands"
 }

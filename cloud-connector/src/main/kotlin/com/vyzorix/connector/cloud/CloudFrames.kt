@@ -218,7 +218,8 @@ data class TelemetryFrame(
     @SerialName("networkMetered") val networkMetered: Boolean = false,
     @SerialName("wifiRssiDbm") val wifiRssiDbm: Int = 0,
     @SerialName("wifiFrequencyMhz") val wifiFrequencyMhz: Int = 0,
-    @SerialName("networkInterfaces") val networkInterfaces: List<NetworkInterfaceEntry> = emptyList(),
+    @SerialName("networkInterfaces") val networkInterfaces: List<NetworkInterfaceEntry> =
+        emptyList(),
     // --- Privacy-gated (operator opt-in; empty/absent until granted) ---
     @SerialName("appStorageAvailable") val appStorageAvailable: Boolean = false,
     @SerialName("appStorage") val appStorage: List<AppStorageEntry> = emptyList(),

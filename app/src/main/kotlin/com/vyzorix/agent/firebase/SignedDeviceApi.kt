@@ -44,7 +44,9 @@ object AppIdentity {
  * the connector (`DeviceRequestSigner`), and both carry an App Check token so the
  * request is attributable to this app on this device.
  */
-class SignedDeviceApi(private val context: Context) {
+class SignedDeviceApi(
+    private val context: Context,
+) {
     private val baseUrl = BuildConfig.CLOUD_BASE_URL.trimEnd('/')
 
     private val http by lazy { OkHttpClient.Builder().build() }
@@ -53,7 +55,10 @@ class SignedDeviceApi(private val context: Context) {
 
     private val requestSigner by lazy {
         DeviceRequestSigner(
-            signer = KeystoreDeviceIdentity(KeyStore.getInstance(KeystoreDeviceIdentity.ANDROID_KEYSTORE)),
+            signer =
+                KeystoreDeviceIdentity(
+                    KeyStore.getInstance(KeystoreDeviceIdentity.ANDROID_KEYSTORE),
+                ),
             deviceId = deviceId,
         )
     }

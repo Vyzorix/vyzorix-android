@@ -1,6 +1,7 @@
 package com.vyzorix.connector.telemetry
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.KeyguardManager
@@ -34,7 +35,10 @@ import java.io.File
 import java.util.Locale
 
 /** One thermal zone as the kernel exposes it, already converted to Celsius. */
-data class ThermalZone(val name: String, val tempC: Double)
+data class ThermalZone(
+    val name: String,
+    val tempC: Double,
+)
 
 /** One network interface's counters from `/proc/net/dev`. */
 data class NetworkInterfaceStats(
@@ -159,7 +163,6 @@ data class PrivacyMetrics(
     val installedApps: List<String> = emptyList(),
 )
 
-
 data class DeviceMetrics(
     val cpuPercent: Double = 0.0,
     val cpuCores: Int = 0,
@@ -231,7 +234,13 @@ data class DeviceMetrics(
  *
  * The privacy-sensitive readings are gated by [TelemetryPolicy]; everything else
  * is always collected.
+ *
+ * Deliberately one class: every member is a reader for one `/proc` file or one
+ * platform service, and they share the delta state below (last CPU, last byte
+ * counters). Splitting them would mean threading that state through a second
+ * object for no gain — the size is a consequence of how many sources a device has.
  */
+@Suppress("LargeClass", "TooManyFunctions")
 class DeviceMetricsCollector(
     private val context: Context,
     private val policy: TelemetryPolicy = TelemetryPolicy.fromPreferences(context),
@@ -246,6 +255,21 @@ class DeviceMetricsCollector(
     private var lastContainerRx: Long = 0
     private var lastContainerTx: Long = 0
 
+    private companion object {
+        /** Window the platform averages thermal headroom over. */
+        const val THERMAL_HEADROOM_SECONDS = 10
+
+        /** Per-app storage rows reported; the tail is noise at estate scale. */
+        const val TOP_STORAGE_APPS = 20
+
+        /** Installed package names reported per report. */
+        const val INSTALLED_PACKAGE_LIMIT = 200
+    }
+
+    // A snapshot is one flat pass over ~20 sources building one DTO. Extracting the
+    // reads would only move the locals into parameters (over the parameter limit)
+    // and hide the one-to-one mapping between what is read and what is reported.
+    @Suppress("LongMethod")
     fun collect(): DeviceMetrics {
         synchronized(lock) {
             val now = SystemClock.elapsedRealtime()
@@ -267,19 +291,21 @@ class DeviceMetricsCollector(
             val power = readPower()
             val display = readDisplay()
             val posture = readPosture()
-            val memoryDetail = MemoryDetailMetrics(
-                cachedBytes = memory.cachedBytes,
-                buffersBytes = memory.buffersBytes,
-                slabBytes = memory.slabBytes,
-                dirtyBytes = memory.dirtyBytes,
-                writebackBytes = memory.writebackBytes,
-            )
-            val batteryDetail = BatteryDetailMetrics(
-                plugged = battery.plugged,
-                technology = battery.technology,
-                chargeCounterUah = battery.chargeCounterUah,
-                energyCounterNwh = battery.energyCounterNwh,
-            )
+            val memoryDetail =
+                MemoryDetailMetrics(
+                    cachedBytes = memory.cachedBytes,
+                    buffersBytes = memory.buffersBytes,
+                    slabBytes = memory.slabBytes,
+                    dirtyBytes = memory.dirtyBytes,
+                    writebackBytes = memory.writebackBytes,
+                )
+            val batteryDetail =
+                BatteryDetailMetrics(
+                    plugged = battery.plugged,
+                    technology = battery.technology,
+                    chargeCounterUah = battery.chargeCounterUah,
+                    energyCounterNwh = battery.energyCounterNwh,
+                )
             val appHealth = readAppHealth()
             val io = readProcessIo()
             val privacy = readPrivacy()
@@ -381,10 +407,17 @@ class DeviceMetricsCollector(
                 emptyList()
             }
         val freq = readCpuFreq()
-        return CpuDetailMetrics(corePercent = perCore, freqKHz = freq, freqAvailable = freq.isNotEmpty())
+        return CpuDetailMetrics(
+            corePercent = perCore,
+            freqKHz = freq,
+            freqAvailable = freq.isNotEmpty(),
+        )
     }
 
-    private fun corePercent(previous: CpuTimes, current: CpuTimes): Double {
+    private fun corePercent(
+        previous: CpuTimes,
+        current: CpuTimes,
+    ): Double {
         val total = current.totalJiffies - previous.totalJiffies
         val idle = current.idleJiffies - previous.idleJiffies
         if (total <= 0) return 0.0
@@ -395,15 +428,19 @@ class DeviceMetricsCollector(
         val cores = Runtime.getRuntime().availableProcessors()
         val out = ArrayList<Long>(cores)
         for (i in 0 until cores) {
-            val value = readText("/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq")
-                ?.trim()
-                ?.toLongOrNull()
+            val value =
+                readText("/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq")
+                    ?.trim()
+                    ?.toLongOrNull()
             if (value != null) out.add(value)
         }
         return out
     }
 
-    private fun cpuPercent(previous: CpuTimes?, current: CpuTimes?): Double {
+    private fun cpuPercent(
+        previous: CpuTimes?,
+        current: CpuTimes?,
+    ): Double {
         if (previous == null || current == null) return 0.0
         val total = current.totalJiffies - previous.totalJiffies
         val idle = current.idleJiffies - previous.idleJiffies
@@ -498,7 +535,10 @@ class DeviceMetricsCollector(
 
     // --- GPU -----------------------------------------------------------------
 
-    private data class Gpu(val percent: Double, val available: Boolean)
+    private data class Gpu(
+        val percent: Double,
+        val available: Boolean,
+    )
 
     private fun readGpu(): Gpu {
         // Qualcomm exposes busy/total pairs here; other vendors do not expose an
@@ -545,13 +585,24 @@ class DeviceMetricsCollector(
             currentUa = propertyOrZero(manager, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),
             plugged = batteryPlugged(status?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0),
             technology = status?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orEmpty(),
-            chargeCounterUah = propertyOrZero(manager, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),
-            energyCounterNwh = propertyOrZero(manager, BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER),
+            chargeCounterUah =
+                propertyOrZero(
+                    manager,
+                    BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER,
+                ),
+            energyCounterNwh =
+                propertyOrZero(
+                    manager,
+                    BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER,
+                ),
         )
     }
 
     /** `getIntProperty` returns `Integer.MIN_VALUE` for an unsupported property. */
-    private fun propertyOrZero(manager: BatteryManager?, property: Int): Int {
+    private fun propertyOrZero(
+        manager: BatteryManager?,
+        property: Int,
+    ): Int {
         val value = manager?.getIntProperty(property) ?: return 0
         return if (value == Int.MIN_VALUE) 0 else value
     }
@@ -579,21 +630,29 @@ class DeviceMetricsCollector(
     // --- Thermal -------------------------------------------------------------
 
     private fun readThermal(): ThermalMetrics {
-        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.currentThermalStatus ?: 0
-        } else {
-            0
-        }
-        val headroom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
-                    ?.getThermalHeadroom(10)?.toDouble() ?: 0.0
-            } catch (_: Exception) {
+        val status =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                (
+                    context.getSystemService(
+                        Context.POWER_SERVICE,
+                    ) as? PowerManager
+                )?.currentThermalStatus
+                    ?: 0
+            } else {
+                0
+            }
+        val headroom =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                        ?.getThermalHeadroom(THERMAL_HEADROOM_SECONDS)
+                        ?.toDouble() ?: 0.0
+                } catch (_: Exception) {
+                    0.0
+                }
+            } else {
                 0.0
             }
-        } else {
-            0.0
-        }
         val zones = readThermalZones()
         return ThermalMetrics(
             status = status,
@@ -605,11 +664,12 @@ class DeviceMetricsCollector(
 
     private fun readThermalZones(): List<ThermalZone> {
         val dir = File("/sys/class/thermal")
-        val entries = try {
-            dir.listFiles { file -> file.name.startsWith("thermal_zone") }
-        } catch (_: Exception) {
-            null
-        } ?: return emptyList()
+        val entries =
+            try {
+                dir.listFiles { file -> file.name.startsWith("thermal_zone") }
+            } catch (_: Exception) {
+                null
+            } ?: return emptyList()
 
         val zones = ArrayList<ThermalZone>()
         for (entry in entries.sortedBy { it.name }.take(16)) {
@@ -682,18 +742,19 @@ class DeviceMetricsCollector(
 
     private fun detectRoot(): Boolean {
         if (Build.TAGS?.contains("test-keys") == true) return true
-        val paths = listOf(
-            "/system/app/Superuser.apk",
-            "/sbin/su",
-            "/system/bin/su",
-            "/system/xbin/su",
-            "/data/local/xbin/su",
-            "/data/local/bin/su",
-            "/system/sd/xbin/su",
-            "/system/bin/failsafe/su",
-            "/data/local/su",
-            "/su/bin/su",
-        )
+        val paths =
+            listOf(
+                "/system/app/Superuser.apk",
+                "/sbin/su",
+                "/system/bin/su",
+                "/system/xbin/su",
+                "/data/local/xbin/su",
+                "/data/local/bin/su",
+                "/system/sd/xbin/su",
+                "/system/bin/failsafe/su",
+                "/data/local/su",
+                "/su/bin/su",
+            )
         return paths.any { path ->
             try {
                 File(path).exists()
@@ -757,57 +818,79 @@ class DeviceMetricsCollector(
         val identity: NetworkIdentity,
     )
 
-    private fun readNetwork(netDev: Map<String, NetDevStats>): Network {
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        // ACCESS_NETWORK_STATE is a normal permission, but a library consumer (or a
-        // test APK) may not hold it. Treat a refusal as "not connected" rather than
-        // crashing the heartbeat.
-        val network = try {
-            manager?.activeNetwork
-        } catch (_: SecurityException) {
-            null
-        }
-        val capabilities = try {
-            network?.let { manager?.getNetworkCapabilities(it) }
-        } catch (_: SecurityException) {
-            null
-        }
-        val transports = buildList {
-            if (capabilities == null) return@buildList
+    /** The active network's transports, in the wire vocabulary (`wifi,cellular`). */
+    private fun transportsOf(capabilities: NetworkCapabilities?): String {
+        if (capabilities == null) return ""
+        return buildList {
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) add("wifi")
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) add("cellular")
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) add("ethernet")
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) add("vpn")
         }.joinToString(",")
+    }
+
+    private fun readNetwork(netDev: Map<String, NetDevStats>): Network {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        // ACCESS_NETWORK_STATE is a normal permission, but a library consumer (or a
+        // test APK) may not hold it. Treat a refusal as "not connected" rather than
+        // crashing the heartbeat.
+        val network =
+            try {
+                manager?.activeNetwork
+            } catch (_: SecurityException) {
+                null
+            }
+        val capabilities =
+            try {
+                network?.let { manager?.getNetworkCapabilities(it) }
+            } catch (_: SecurityException) {
+                null
+            }
+        val transports = transportsOf(capabilities)
 
         var linkDown = capabilities?.linkDownstreamBandwidthKbps ?: 0
         var linkUp = capabilities?.linkUpstreamBandwidthKbps ?: 0
         val wifi = readWifi()
-        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && wifi.linkKbps > 0) {
+        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+            wifi.linkKbps > 0
+        ) {
             linkDown = maxOf(linkDown, wifi.linkKbps)
             linkUp = maxOf(linkUp, wifi.linkKbps)
         }
 
-        val rx = TrafficStats.getTotalRxBytes().takeIf { it != TrafficStats.UNSUPPORTED.toLong() } ?: 0L
-        val tx = TrafficStats.getTotalTxBytes().takeIf { it != TrafficStats.UNSUPPORTED.toLong() } ?: 0L
+        val rx =
+            TrafficStats.getTotalRxBytes().takeIf { it != TrafficStats.UNSUPPORTED.toLong() } ?: 0L
+        val tx =
+            TrafficStats.getTotalTxBytes().takeIf { it != TrafficStats.UNSUPPORTED.toLong() } ?: 0L
 
-        val metered = try {
-            manager?.isActiveNetworkMetered ?: false
-        } catch (_: SecurityException) {
-            false
-        }
+        val metered =
+            try {
+                manager?.isActiveNetworkMetered ?: false
+            } catch (_: SecurityException) {
+                false
+            }
 
-        val link = try {
-            network?.let { manager?.getLinkProperties(it) }
-        } catch (_: SecurityException) {
-            null
-        }
-        val identity = if (policy.networkIdentity) readNetworkIdentity(link, wifi) else NetworkIdentity()
+        val link =
+            try {
+                network?.let { manager?.getLinkProperties(it) }
+            } catch (_: SecurityException) {
+                null
+            }
+        val identity =
+            if (policy.networkIdentity) {
+                readNetworkIdentity(
+                    link,
+                    wifi,
+                )
+            } else {
+                NetworkIdentity()
+            }
 
         return Network(
             connected = capabilities != null,
             transports = transports,
-            validated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+            validated =
+                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
             rxBytes = rx,
             txBytes = tx,
             linkDownKbps = linkDown,
@@ -815,17 +898,18 @@ class DeviceMetricsCollector(
             metered = metered,
             wifiRssiDbm = wifi.rssi,
             wifiFrequencyMhz = wifi.frequency,
-            interfaces = nonLoopbackInterfaces(netDev).map { (name, value) ->
-                NetworkInterfaceStats(
-                    name = name,
-                    rxBytes = value.rxBytes,
-                    txBytes = value.txBytes,
-                    rxErrors = value.rxErrors,
-                    txErrors = value.txErrors,
-                    rxDropped = value.rxDropped,
-                    txDropped = value.txDropped,
-                )
-            },
+            interfaces =
+                nonLoopbackInterfaces(netDev).map { (name, value) ->
+                    NetworkInterfaceStats(
+                        name = name,
+                        rxBytes = value.rxBytes,
+                        txBytes = value.txBytes,
+                        rxErrors = value.rxErrors,
+                        txErrors = value.txErrors,
+                        rxDropped = value.rxDropped,
+                        txDropped = value.txDropped,
+                    )
+                },
             identity = identity,
         )
     }
@@ -854,16 +938,20 @@ class DeviceMetricsCollector(
     @Suppress("DEPRECATION")
     private fun readWifi(): Wifi =
         try {
-            val manager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val manager =
+                context.applicationContext.getSystemService(
+                    Context.WIFI_SERVICE,
+                ) as? WifiManager
             val info = manager?.connectionInfo
             if (info == null) {
                 Wifi(0, 0, 0, "", "")
             } else {
-                val link = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    maxOf(info.rxLinkSpeedMbps, info.txLinkSpeedMbps) * 1000
-                } else {
-                    info.linkSpeed * 1000
-                }
+                val link =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        maxOf(info.rxLinkSpeedMbps, info.txLinkSpeedMbps) * 1000
+                    } else {
+                        info.linkSpeed * 1000
+                    }
                 Wifi(link, info.rssi, info.frequency, info.ssid.orEmpty(), info.bssid.orEmpty())
             }
         } catch (_: SecurityException) {
@@ -882,14 +970,18 @@ class DeviceMetricsCollector(
         val dnsServers: String = "",
     )
 
-    private fun readNetworkIdentity(link: LinkProperties?, wifi: Wifi): NetworkIdentity {
+    private fun readNetworkIdentity(
+        link: LinkProperties?,
+        wifi: Wifi,
+    ): NetworkIdentity {
         val addresses = link?.linkAddresses?.mapNotNull { it.address?.hostAddress }.orEmpty()
         val dns = link?.dnsServers?.mapNotNull { it?.hostAddress }.orEmpty()
         // An SSID of "<unknown ssid>" means the platform redacted it (no location
         // grant); report it as absent rather than sending a placeholder.
         val ssid = wifi.ssid.takeIf { it.isNotEmpty() && it != "<unknown ssid>" }.orEmpty()
         val bssid = wifi.bssid.takeIf { it.isNotEmpty() && it != "02:00:00:00:00:00" }.orEmpty()
-        val available = ssid.isNotEmpty() || bssid.isNotEmpty() || addresses.isNotEmpty() || dns.isNotEmpty()
+        val available =
+            ssid.isNotEmpty() || bssid.isNotEmpty() || addresses.isNotEmpty() || dns.isNotEmpty()
         return NetworkIdentity(
             available = available,
             ssid = ssid,
@@ -922,16 +1014,22 @@ class DeviceMetricsCollector(
 
     // --- Location ------------------------------------------------------------
 
+    // The permission is checked immediately below and the call is wrapped in a
+    // SecurityException catch; lint cannot follow the booleans into the loop.
+    @SuppressLint("MissingPermission")
     private fun readLocation(): LocationMetrics {
         if (!policy.deviceLocation) return LocationMetrics()
-        val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
+        val fine =
+            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        val coarse =
+            context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) return LocationMetrics()
 
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            ?: return LocationMetrics()
+        val manager =
+            context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                ?: return LocationMetrics()
 
         var best: android.location.Location? = null
         // Prefer network/passive fixes: indoors and on emulators they are the
@@ -941,13 +1039,14 @@ class DeviceMetricsCollector(
             LocationManager.PASSIVE_PROVIDER,
             LocationManager.GPS_PROVIDER,
         )) {
-            val location = try {
-                manager.getLastKnownLocation(provider)
-            } catch (_: SecurityException) {
-                null
-            } catch (_: Exception) {
-                null
-            }
+            val location =
+                try {
+                    manager.getLastKnownLocation(provider)
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: Exception) {
+                    null
+                }
             if (location != null && (best == null || location.time > best.time)) {
                 best = location
             }
@@ -968,17 +1067,22 @@ class DeviceMetricsCollector(
 
     /** Best-effort reverse geocode; an unavailable service leaves both empty. */
     @Suppress("DEPRECATION")
-    private fun reverseGeocode(latitude: Double, longitude: Double): Pair<String, String> {
+    private fun reverseGeocode(
+        latitude: Double,
+        longitude: Double,
+    ): Pair<String, String> {
         return try {
             if (!Geocoder.isPresent()) return "" to ""
             val geocoder = Geocoder(context, Locale.getDefault())
-            val address = geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
-                ?: return "" to ""
+            val address =
+                geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
+                    ?: return "" to ""
             val country = address.countryName.orEmpty()
-            val area = address.locality
-                ?: address.subAdminArea
-                ?: address.adminArea
-                ?: ""
+            val area =
+                address.locality
+                    ?: address.subAdminArea
+                    ?: address.adminArea
+                    ?: ""
             country to area
         } catch (_: Exception) {
             "" to ""
@@ -1004,38 +1108,47 @@ class DeviceMetricsCollector(
     }
 
     private fun hasUsageAccess(): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName,
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName,
-            )
-        }
+        val appOps =
+            context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+        val mode =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName,
+                )
+            }
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
     private fun readAppStorage(): List<AppStorageStats> {
         if (!hasUsageAccess()) return emptyList()
-        val manager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
-            ?: return emptyList()
-        val packages = try {
-            context.packageManager.getInstalledPackages(0)
-        } catch (_: Exception) {
-            return emptyList()
-        }
+        val manager =
+            context.getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
+                ?: return emptyList()
+        val packages =
+            try {
+                context.packageManager.getInstalledPackages(0)
+            } catch (_: Exception) {
+                return emptyList()
+            }
         val user = Process.myUserHandle()
         val out = ArrayList<AppStorageStats>()
         for (pkg in packages.take(100)) {
             try {
-                val stats = manager.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg.packageName, user)
+                val stats =
+                    manager.queryStatsForPackage(
+                        StorageManager.UUID_DEFAULT,
+                        pkg.packageName,
+                        user,
+                    )
                 val total = stats.dataBytes + stats.cacheBytes + stats.appBytes
                 if (total > 0) {
                     out.add(
@@ -1051,13 +1164,16 @@ class DeviceMetricsCollector(
                 // The package may have been removed between listing and querying.
             }
         }
-        return out.sortedByDescending { it.dataBytes + it.cacheBytes + it.codeBytes }.take(20)
+        return out
+            .sortedByDescending { it.dataBytes + it.cacheBytes + it.codeBytes }
+            .take(TOP_STORAGE_APPS)
     }
 
     private fun readUidNetwork(): Pair<Long, Long> {
         if (!hasUsageAccess()) return 0L to 0L
-        val manager = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
-            ?: return 0L to 0L
+        val manager =
+            context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
+                ?: return 0L to 0L
         val uid = Process.myUid()
         val now = System.currentTimeMillis()
         var rx = 0L
@@ -1083,18 +1199,23 @@ class DeviceMetricsCollector(
     }
 
     private fun readInstalledApps(): Pair<Int, List<String>> {
-        val packages = try {
-            context.packageManager.getInstalledPackages(0)
-        } catch (_: Exception) {
-            return 0 to emptyList()
-        }
+        val packages =
+            try {
+                context.packageManager.getInstalledPackages(0)
+            } catch (_: Exception) {
+                return 0 to emptyList()
+            }
         val names = packages.map { it.packageName }.sorted()
-        return names.size to names.take(200)
+        return names.size to names.take(INSTALLED_PACKAGE_LIMIT)
     }
 
     // --- Helpers -------------------------------------------------------------
 
-    private fun rate(current: Long, previous: Long, elapsedSec: Double): Double {
+    private fun rate(
+        current: Long,
+        previous: Long,
+        elapsedSec: Double,
+    ): Double {
         if (elapsedSec <= 0 || previous <= 0 || current < previous) return 0.0
         return (current - previous) / elapsedSec
     }
@@ -1106,5 +1227,4 @@ class DeviceMetricsCollector(
         } catch (_: Exception) {
             null
         }
-
 }

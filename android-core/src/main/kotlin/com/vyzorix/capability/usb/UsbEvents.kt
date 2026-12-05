@@ -28,7 +28,9 @@ data class UsbEvent(
  * either drop events silently or force the server to buffer per connection, and
  * a poll with a sequence number is both simpler and lossless.
  */
-class UsbEvents(private val capacity: Int = DEFAULT_CAPACITY) {
+class UsbEvents(
+    private val capacity: Int = DEFAULT_CAPACITY,
+) {
     private val ring = ArrayDeque<UsbEvent>(capacity)
     private val next = AtomicLong(1)
 

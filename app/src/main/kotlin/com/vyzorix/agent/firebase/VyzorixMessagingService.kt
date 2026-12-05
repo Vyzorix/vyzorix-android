@@ -58,7 +58,9 @@ class VyzorixMessagingService : FirebaseMessagingService() {
         when (val handled = dispatcher.handle(frame)) {
             is CommandDispatcher.Handled.Result -> {
                 val result = handled.result
-                val reported = SignedDeviceApi(this).reportResult(result.dispatchId, result.success, result.output)
+                val reported =
+                    SignedDeviceApi(this)
+                        .reportResult(result.dispatchId, result.success, result.output)
 
                 VyzorixFirebase.event(
                     "preset_command_result",
@@ -69,12 +71,17 @@ class VyzorixMessagingService : FirebaseMessagingService() {
                     ),
                 )
 
-                Log.i(TAG, "preset ${result.dispatchId} success=${result.success} reported=$reported")
+                Log.i(
+                    TAG,
+                    "preset ${result.dispatchId} success=${result.success} reported=$reported",
+                )
             }
 
-            is CommandDispatcher.Handled.Dropped -> Log.w(TAG, "dropped push frame: ${handled.reason}")
+            is CommandDispatcher.Handled.Dropped ->
+                Log.w(TAG, "dropped push frame: ${handled.reason}")
             is CommandDispatcher.Handled.Config -> Log.d(TAG, "config frame over fcm; ignored")
-            is CommandDispatcher.Handled.Ignored -> Log.d(TAG, "ignored push frame: ${handled.reason}")
+            is CommandDispatcher.Handled.Ignored ->
+                Log.d(TAG, "ignored push frame: ${handled.reason}")
         }
     }
 

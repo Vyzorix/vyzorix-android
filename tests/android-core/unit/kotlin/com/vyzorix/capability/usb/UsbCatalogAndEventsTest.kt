@@ -3,7 +3,6 @@ package com.vyzorix.capability.usb
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.vyzorix.bridge.ApiCall
-import com.vyzorix.bridge.SessionToken
 import com.vyzorix.bridge.SessionTokenRegistry
 import com.vyzorix.bridge.apis.UsbEventsApi
 import org.junit.Assert.assertEquals
@@ -23,7 +22,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class UsbCatalogAndEventsTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-
 
     // ---------------------------------------------------------------- catalog
 
@@ -69,7 +67,11 @@ class UsbCatalogAndEventsTest {
     fun `a CDC data interface is enough to expect cdc_acm`() {
         assertEquals(
             "cdc_acm",
-            UsbDeviceCatalog.expectedKernelDriver(0x1A86, 0, listOf(UsbDeviceCatalog.CLASS_CDC_DATA)),
+            UsbDeviceCatalog.expectedKernelDriver(
+                0x1A86,
+                0,
+                listOf(UsbDeviceCatalog.CLASS_CDC_DATA),
+            ),
         )
     }
 
@@ -312,31 +314,53 @@ class UsbCatalogAndEventsTest {
             names.add(name)
         }
 
-        override fun claim(name: String, interfaceId: Int, force: Boolean): UsbResult<Unit> {
+        override fun claim(
+            name: String,
+            interfaceId: Int,
+            force: Boolean,
+        ): UsbResult<Unit> {
             record(name)
 
             return UsbResult.Ok(Unit)
         }
 
-        override fun releaseInterface(name: String, interfaceId: Int): UsbResult<Unit> {
+        override fun releaseInterface(
+            name: String,
+            interfaceId: Int,
+        ): UsbResult<Unit> {
             record(name)
 
             return UsbResult.Ok(Unit)
         }
 
-        override fun control(name: String, spec: UsbControlSpec): UsbResult<ByteArray> {
+        override fun control(
+            name: String,
+            spec: UsbControlSpec,
+        ): UsbResult<ByteArray> {
             record(name)
 
             return UsbResult.Ok(ByteArray(spec.length))
         }
 
-        override fun bulk(name: String, endpoint: Int, data: ByteArray, length: Int, timeoutMs: Int): UsbResult<ByteArray> {
+        override fun bulk(
+            name: String,
+            endpoint: Int,
+            data: ByteArray,
+            length: Int,
+            timeoutMs: Int,
+        ): UsbResult<ByteArray> {
             record(name)
 
             return UsbResult.Ok(ByteArray(length))
         }
 
-        override fun interrupt(name: String, endpoint: Int, data: ByteArray, length: Int, timeoutMs: Int): UsbResult<ByteArray> {
+        override fun interrupt(
+            name: String,
+            endpoint: Int,
+            data: ByteArray,
+            length: Int,
+            timeoutMs: Int,
+        ): UsbResult<ByteArray> {
             record(name)
 
             return UsbResult.Ok(ByteArray(length))

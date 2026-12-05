@@ -146,7 +146,8 @@ class TelemetryInstrumentedTest {
 
     @Test
     fun theCollectorReportsTheV21Metrics() {
-        val collector = DeviceMetricsCollector(context, TelemetryPolicy.allEnabled())
+        val collector =
+            DeviceMetricsCollector(context, TelemetryPolicy(true, true, true, true, true))
         // First pass primes the per-core jiffy deltas; the second has a baseline.
         collector.collect()
         val m = collector.collect()
@@ -178,7 +179,10 @@ class TelemetryInstrumentedTest {
         assertTrue("thermalStatus must be 0..6, got ${m.thermal.status}", m.thermal.status in 0..6)
         assertTrue("emulator flag must be true on the AVD", m.posture.emulator)
         // installed-app inventory needs no usage grant, only the policy opt-in.
-        assertTrue("installedAppsAvailable must be true with the policy on", m.privacy.installedAppsAvailable)
+        assertTrue(
+            "installedAppsAvailable must be true with the policy on",
+            m.privacy.installedAppsAvailable,
+        )
         assertTrue("installedAppCount must be positive", m.privacy.installedAppCount > 0)
         assertTrue("installedApps must not be empty", m.privacy.installedApps.isNotEmpty())
     }

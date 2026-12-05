@@ -12,7 +12,7 @@ import com.vyzorix.capability.usb.UsbError
 import com.vyzorix.capability.usb.UsbResult
 import org.json.JSONObject
 
-/**
+/*
  * The transfer APIs: claim an interface, then move bytes.
  *
  * They exist so a container driver does not have to own the fd to talk to a
@@ -27,7 +27,10 @@ import org.json.JSONObject
 
 /** Shared argument parsing and result shaping. */
 private object UsbArgs {
-    fun fail(kind: String, detail: String): ApiOutcome = ApiOutcome.fail(kind, detail)
+    fun fail(
+        kind: String,
+        detail: String,
+    ): ApiOutcome = ApiOutcome.fail(kind, detail)
 
     fun name(call: ApiCall): String? = call.args["name"]?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -37,7 +40,10 @@ private object UsbArgs {
         default: Int? = null,
     ): Int? = call.args[key]?.let { it.toIntOrNull() ?: return null } ?: default
 
-    fun bytes(call: ApiCall, key: String = "data"): ByteArray {
+    fun bytes(
+        call: ApiCall,
+        key: String = "data",
+    ): ByteArray {
         val raw = call.args[key] ?: return ByteArray(0)
 
         return runCatching { Base64.decode(raw, Base64.NO_WRAP) }.getOrDefault(ByteArray(0))
@@ -74,7 +80,9 @@ class UsbClaimApi(
 ) : ApiHandler {
     override fun handle(call: ApiCall): ApiOutcome {
         val name = UsbArgs.name(call) ?: return UsbArgs.fail("INVALID_ARGS", "name is required")
-        val interfaceId = UsbArgs.int(call, "interfaceId") ?: return UsbArgs.fail("INVALID_ARGS", "interfaceId is required")
+        val interfaceId =
+            UsbArgs.int(call, "interfaceId")
+                ?: return UsbArgs.fail("INVALID_ARGS", "interfaceId is required")
         val force = call.args["force"] == "true"
 
         return UsbArgs.reply(broker.claim(name, interfaceId, force))
@@ -99,7 +107,9 @@ class UsbReleaseApi(
 ) : ApiHandler {
     override fun handle(call: ApiCall): ApiOutcome {
         val name = UsbArgs.name(call) ?: return UsbArgs.fail("INVALID_ARGS", "name is required")
-        val interfaceId = UsbArgs.int(call, "interfaceId") ?: return UsbArgs.fail("INVALID_ARGS", "interfaceId is required")
+        val interfaceId =
+            UsbArgs.int(call, "interfaceId")
+                ?: return UsbArgs.fail("INVALID_ARGS", "interfaceId is required")
 
         return UsbArgs.reply(broker.releaseInterface(name, interfaceId))
     }
@@ -123,12 +133,24 @@ class UsbControlTransferApi(
 ) : ApiHandler {
     override fun handle(call: ApiCall): ApiOutcome {
         val name = UsbArgs.name(call) ?: return UsbArgs.fail("INVALID_ARGS", "name is required")
-        val requestType = UsbArgs.int(call, "requestType") ?: return UsbArgs.fail("INVALID_ARGS", "requestType is required")
-        val request = UsbArgs.int(call, "request") ?: return UsbArgs.fail("INVALID_ARGS", "request is required")
-        val value = UsbArgs.int(call, "value", 0) ?: return UsbArgs.fail("INVALID_ARGS", "value must be an integer")
-        val index = UsbArgs.int(call, "index", 0) ?: return UsbArgs.fail("INVALID_ARGS", "index must be an integer")
-        val length = UsbArgs.int(call, "length", 0) ?: return UsbArgs.fail("INVALID_ARGS", "length must be an integer")
-        val timeout = UsbArgs.int(call, "timeoutMs", 1_000) ?: return UsbArgs.fail("INVALID_ARGS", "timeoutMs must be an integer")
+        val requestType =
+            UsbArgs.int(call, "requestType")
+                ?: return UsbArgs.fail("INVALID_ARGS", "requestType is required")
+        val request =
+            UsbArgs.int(call, "request")
+                ?: return UsbArgs.fail("INVALID_ARGS", "request is required")
+        val value =
+            UsbArgs.int(call, "value", 0)
+                ?: return UsbArgs.fail("INVALID_ARGS", "value must be an integer")
+        val index =
+            UsbArgs.int(call, "index", 0)
+                ?: return UsbArgs.fail("INVALID_ARGS", "index must be an integer")
+        val length =
+            UsbArgs.int(call, "length", 0)
+                ?: return UsbArgs.fail("INVALID_ARGS", "length must be an integer")
+        val timeout =
+            UsbArgs.int(call, "timeoutMs", 1_000)
+                ?: return UsbArgs.fail("INVALID_ARGS", "timeoutMs must be an integer")
 
         val spec =
             UsbControlSpec(
@@ -171,9 +193,15 @@ class UsbBulkApi(
         interrupt: Boolean,
     ): ApiOutcome {
         val name = UsbArgs.name(call) ?: return UsbArgs.fail("INVALID_ARGS", "name is required")
-        val endpoint = UsbArgs.int(call, "endpoint") ?: return UsbArgs.fail("INVALID_ARGS", "endpoint is required")
-        val length = UsbArgs.int(call, "length", 0) ?: return UsbArgs.fail("INVALID_ARGS", "length must be an integer")
-        val timeout = UsbArgs.int(call, "timeoutMs", 1_000) ?: return UsbArgs.fail("INVALID_ARGS", "timeoutMs must be an integer")
+        val endpoint =
+            UsbArgs.int(call, "endpoint")
+                ?: return UsbArgs.fail("INVALID_ARGS", "endpoint is required")
+        val length =
+            UsbArgs.int(call, "length", 0)
+                ?: return UsbArgs.fail("INVALID_ARGS", "length must be an integer")
+        val timeout =
+            UsbArgs.int(call, "timeoutMs", 1_000)
+                ?: return UsbArgs.fail("INVALID_ARGS", "timeoutMs must be an integer")
         val data = UsbArgs.bytes(call)
 
         val result =
@@ -208,11 +236,18 @@ class UsbInterruptApi(
 ) : ApiHandler {
     override fun handle(call: ApiCall): ApiOutcome {
         val name = UsbArgs.name(call) ?: return UsbArgs.fail("INVALID_ARGS", "name is required")
-        val endpoint = UsbArgs.int(call, "endpoint") ?: return UsbArgs.fail("INVALID_ARGS", "endpoint is required")
-        val length = UsbArgs.int(call, "length", 0) ?: return UsbArgs.fail("INVALID_ARGS", "length must be an integer")
-        val timeout = UsbArgs.int(call, "timeoutMs", 1_000) ?: return UsbArgs.fail("INVALID_ARGS", "timeoutMs must be an integer")
+        val endpoint =
+            UsbArgs.int(call, "endpoint")
+                ?: return UsbArgs.fail("INVALID_ARGS", "endpoint is required")
+        val length =
+            UsbArgs.int(call, "length", 0)
+                ?: return UsbArgs.fail("INVALID_ARGS", "length must be an integer")
+        val timeout =
+            UsbArgs.int(call, "timeoutMs", 1_000)
+                ?: return UsbArgs.fail("INVALID_ARGS", "timeoutMs must be an integer")
 
-        return when (val result = broker.interrupt(name, endpoint, UsbArgs.bytes(call), length, timeout)) {
+        val result = broker.interrupt(name, endpoint, UsbArgs.bytes(call), length, timeout)
+        return when (result) {
             is UsbResult.Ok -> UsbArgs.data(result.value)
             is UsbResult.Err -> UsbArgs.error(result.error)
         }

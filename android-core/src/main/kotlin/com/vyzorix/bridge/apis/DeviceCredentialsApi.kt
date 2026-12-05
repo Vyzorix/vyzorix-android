@@ -32,10 +32,9 @@ import org.json.JSONObject
  * ## What installing a CA does
  *
  * `installCaCert` adds a certificate to the **system trust store**, so every app on
- * the device trusts it. That is a serious power — the same one a corporate MDM uses
- * to trust an internal CA, and the mechanism TLS interception relies on. It is
- * reported plainly so a user knows what they are doing; the API does not hide
- * the consequence.
+ * the device trusts it. That is a serious power — it is the mechanism TLS interception
+ * relies on. It is reported plainly so a user knows what they are doing; the API does
+ * not hide the consequence.
  *
  * ## Input format
  *

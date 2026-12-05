@@ -208,7 +208,12 @@ class TelemetryReporter(
      * Exposed so a caller can report immediately on connect rather than waiting a
      * full interval: a device that just came online should not be invisible for the
      * first minute.
+     *
+     * The mapping below is one field per wire field. The frame and the sample share
+     * their shape, so the copy is long by construction; folding it into helpers
+     * would hide a dropped field, which is the one mistake this code can make.
      */
+    @Suppress("LongMethod")
     fun reportOnce(): Boolean {
         val sample = source.sample()
         val frame =

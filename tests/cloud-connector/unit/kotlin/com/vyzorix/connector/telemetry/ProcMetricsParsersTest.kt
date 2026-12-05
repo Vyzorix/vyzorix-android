@@ -7,10 +7,11 @@ import org.junit.Test
 class ProcMetricsParsersTest {
     @Test
     fun `parses the aggregate cpu line and sums idle plus iowait`() {
-        val text = """
+        val text =
+            """
             cpu  100 20 30 400 50 0 0 0 0 0
             cpu0 50 10 15 200 25 0 0 0 0 0
-        """.trimIndent()
+            """.trimIndent()
 
         val times = parseProcStat(text)
 
@@ -25,7 +26,8 @@ class ProcMetricsParsersTest {
 
     @Test
     fun `parses meminfo values in kilobytes`() {
-        val text = """
+        val text =
+            """
             MemTotal:        8000000 kB
             MemFree:          500000 kB
             MemAvailable:    3000000 kB
@@ -33,7 +35,7 @@ class ProcMetricsParsersTest {
             Cached:           900000 kB
             SwapTotal:        200000 kB
             SwapFree:         150000 kB
-        """.trimIndent()
+            """.trimIndent()
 
         val info = parseMemInfo(text)
 
@@ -48,13 +50,14 @@ class ProcMetricsParsersTest {
 
     @Test
     fun `parses proc net dev and aggregates non-loopback interfaces`() {
-        val text = """
+        val text =
+            """
             Inter-|   Receive                                                |  Transmit
              face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
                 lo: 1000 10 0 0 0 0 0 0 1000 10 0 0 0 0 0 0
               wlan0: 5000 50 2 3 0 0 0 0 7000 70 4 5 0 0 0 0
              rmnet0: 3000 30 6 7 0 0 0 0 2000 20 8 9 0 0 0 0
-        """.trimIndent()
+            """.trimIndent()
 
         val stats = parseProcNetDev(text)
 
@@ -74,11 +77,12 @@ class ProcMetricsParsersTest {
 
     @Test
     fun `parses per-core cpu lines in order`() {
-        val text = """
+        val text =
+            """
             cpu  300 60 90 1200 150 0 0 0 0 0
             cpu0 100 20 30 400 50 0 0 0 0 0
             cpu1 200 40 60 800 100 0 0 0 0 0
-        """.trimIndent()
+            """.trimIndent()
 
         val cores = parseProcStatPerCore(text)
 
@@ -91,7 +95,8 @@ class ProcMetricsParsersTest {
 
     @Test
     fun `parses extended meminfo fields`() {
-        val text = """
+        val text =
+            """
             MemTotal:        8000000 kB
             MemAvailable:    3000000 kB
             Cached:           900000 kB
@@ -99,7 +104,7 @@ class ProcMetricsParsersTest {
             Slab:             120000 kB
             Dirty:              2048 kB
             Writeback:           512 kB
-        """.trimIndent()
+            """.trimIndent()
 
         val info = parseMemInfo(text)
 
@@ -112,12 +117,13 @@ class ProcMetricsParsersTest {
 
     @Test
     fun `parses self status threads and rss`() {
-        val text = """
+        val text =
+            """
             Name:com.vyzorix.connector
             VmSize:  4000000 kB
             VmRSS:    120000 kB
             Threads: 42
-        """.trimIndent()
+            """.trimIndent()
 
         val status = parseProcSelfStatus(text)
 
@@ -128,12 +134,13 @@ class ProcMetricsParsersTest {
 
     @Test
     fun `parses self io byte counters`() {
-        val text = """
+        val text =
+            """
             rchar: 12345
             wchar: 67890
             read_bytes: 4096
             write_bytes: 8192
-        """.trimIndent()
+            """.trimIndent()
 
         val io = parseProcSelfIo(text)
 
@@ -143,11 +150,12 @@ class ProcMetricsParsersTest {
 
     @Test
     fun `lists non-loopback interfaces sorted`() {
-        val text = """
+        val text =
+            """
             lo: 1000 10 0 0 0 0 0 0 1000 10 0 0 0 0 0 0
             wlan0: 5000 50 2 3 0 0 0 0 7000 70 4 5 0 0 0 0
             rmnet0: 3000 30 6 7 0 0 0 0 2000 20 8 9 0 0 0 0
-        """.trimIndent()
+            """.trimIndent()
 
         val names = nonLoopbackInterfaces(parseProcNetDev(text)).map { it.first }
 

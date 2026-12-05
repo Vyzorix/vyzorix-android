@@ -157,6 +157,7 @@ class ApiLiveE2ETest {
         val opened =
             port.open(
                 sessionId = sessionId,
+                identity = null,
                 rows = 24,
                 cols = 80,
                 onOutput = { _, bytes -> output += bytes },

@@ -22,9 +22,15 @@ complexity:
     # flat helpers with no shared state — tripped at 11 functions while the same code
     # as a class would not. Objects are the shape this codebase uses for stateless
     # helpers, so the same allowance applies.
+    #
+    # Interfaces get the same allowance for the same reason: `UsbHost` is the seam
+    # over `UsbManager`, and one method per hardware operation (open, claim, control,
+    # bulk, interrupt, descriptors, events...) is the point of it. Splitting it into
+    # two interfaces would force every fake to implement both halves of one device.
     thresholdInFiles: 25
     thresholdInClasses: 25
     thresholdInObjects: 25
+    thresholdInInterfaces: 25
   CyclomaticComplexMethod:
     threshold: 20
   NestedBlockDepth:

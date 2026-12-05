@@ -22,6 +22,21 @@ internal object NativePty {
     @Volatile
     private var loaded = false
 
+    init {
+        // Load on first touch of this object.
+        //
+        // Native methods are only resolvable once the library is in the process, and
+        // not every caller goes through a broker that loaded it first: the fd passer
+        // calls `sendFds` directly. Without this, such a caller gets
+        // UnsatisfiedLinkError for a library that is present in the APK — a failure
+        // that looks like a packaging bug but is an ordering one. `loadLibrary` is
+        // idempotent and returns a result rather than throwing, so this is safe here.
+        val result = loadLibrary()
+        if (result is PtyResult.Err) {
+            android.util.Log.e("NativePty", "could not load $LIBRARY: ${result.error.detail}")
+        }
+    }
+
     /** Loads the native library, or returns the failure reason. */
     fun loadLibrary(): PtyResult<Unit> =
         synchronized(this) {

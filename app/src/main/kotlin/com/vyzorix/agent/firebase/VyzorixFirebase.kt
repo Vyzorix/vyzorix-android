@@ -26,6 +26,9 @@ import java.util.concurrent.TimeUnit
 object VyzorixFirebase {
     private const val TAG = "VyzorixFirebase"
 
+    /** App Check must answer within this window or the signed request goes without. */
+    private const val APP_CHECK_TIMEOUT_SECONDS = 10L
+
     @Volatile
     private var analytics: FirebaseAnalytics? = null
 
@@ -60,14 +63,20 @@ object VyzorixFirebase {
     fun appCheckToken(): String? =
         try {
             Tasks
-                .await(FirebaseAppCheck.getInstance().getAppCheckToken(false), 10, TimeUnit.SECONDS)
-                .token
+                .await(
+                    FirebaseAppCheck.getInstance().getAppCheckToken(false),
+                    APP_CHECK_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS,
+                ).token
         } catch (t: Throwable) {
             Log.w(TAG, "app check token unavailable", t)
             null
         }
 
-    fun event(name: String, params: Map<String, String> = emptyMap()) {
+    fun event(
+        name: String,
+        params: Map<String, String> = emptyMap(),
+    ) {
         val a = analytics ?: return
 
         runCatching {

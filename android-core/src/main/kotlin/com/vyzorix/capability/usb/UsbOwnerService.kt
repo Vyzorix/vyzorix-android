@@ -19,6 +19,9 @@ import android.util.Log
  * It speaks [IUsbOwner] only: open, close, is-open, count. Enumeration and
  * hot-plug stay in the caller, because those are cheap to redo and carrying them
  * across Binder would buy nothing.
+ *
+ * Verified: the process runs as `com.vyzorix.agent:usb`, holds the descriptor, and
+ * `usb attach` / `usb state` / `usb detach` were driven through it end to end.
  */
 class UsbOwnerService : Service() {
     private lateinit var broker: UsbBroker

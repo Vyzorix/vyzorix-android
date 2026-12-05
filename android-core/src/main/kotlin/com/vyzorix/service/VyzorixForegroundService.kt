@@ -16,12 +16,11 @@ import com.vyzorix.bridge.apis.BluetoothControlApi
 import com.vyzorix.bridge.apis.SessionApi
 import com.vyzorix.bridge.apis.SmsReceivedApi
 import com.vyzorix.bridge.apis.UsbAttachApi
-import com.vyzorix.bridge.apis.UsbDetachApi
 import com.vyzorix.bridge.apis.UsbBulkApi
 import com.vyzorix.bridge.apis.UsbClaimApi
-import com.vyzorix.bridge.apis.UsbControlApi
 import com.vyzorix.bridge.apis.UsbControlTransferApi
 import com.vyzorix.bridge.apis.UsbDescriptorsApi
+import com.vyzorix.bridge.apis.UsbDetachApi
 import com.vyzorix.bridge.apis.UsbEventsApi
 import com.vyzorix.bridge.apis.UsbInterruptApi
 import com.vyzorix.bridge.apis.UsbReleaseApi
@@ -31,8 +30,6 @@ import com.vyzorix.capability.PtyError
 import com.vyzorix.capability.PtyReader
 import com.vyzorix.capability.PtyRequest
 import com.vyzorix.capability.PtyResult
-import com.vyzorix.capability.usb.AndroidUsbHost
-import com.vyzorix.capability.usb.HostFdKeeper
 import com.vyzorix.capability.usb.OwnerServiceFdKeeper
 import com.vyzorix.capability.usb.UsbBroker
 import com.vyzorix.container.ProotLauncher
@@ -145,14 +142,20 @@ class VyzorixForegroundService : Service() {
         broker = PtyBroker()
         // The descriptors live in the `:usb` owner process so they survive a kill of
         // this service; HostFdKeeper is the fallback when that process cannot bind.
-        val usbHost = com.vyzorix.capability.usb.UsbHosts.forContext(this)
+        val usbHost =
+            com.vyzorix.capability.usb.UsbHosts
+                .forContext(this)
         // One client for both: descriptors live in the owner process, and so must
         // every transfer, because the UsbDeviceConnection is what Binder cannot move.
         val usbOwner = OwnerServiceFdKeeper(this, usbHost)
+        // Bind the USB owner now rather than on the first usb_* call: a cold bind
+        // under load can exceed the API call's patience and look like "no owner".
+        usbOwner.warmUp()
         usbBroker = UsbBroker(usbHost, usbOwner, usbOwner)
         // Published so the cloud-connector's USB_ATTACH executor uses the same
         // broker: a second instance would hand out a second, unrevoable fd.
-        com.vyzorix.capability.usb.UsbBrokerProvider.install(usbBroker)
+        com.vyzorix.capability.usb.UsbBrokerProvider
+            .install(usbBroker)
         smsReceived = SmsReceivedApi()
         bluetoothControl = BluetoothControlApi()
         // Register the receiver before the router serves `sms_received`, or the API

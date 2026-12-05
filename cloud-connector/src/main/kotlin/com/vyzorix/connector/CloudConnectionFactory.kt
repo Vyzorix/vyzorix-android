@@ -13,10 +13,10 @@ import com.vyzorix.connector.command.CommandDispatcher
 import com.vyzorix.connector.command.CommandExecutor
 import com.vyzorix.connector.command.DockerCommands
 import com.vyzorix.connector.command.PresetCommands
-import com.vyzorix.connector.command.UsbAttachCommand
-import com.vyzorix.connector.command.UsbDetachCommand
 import com.vyzorix.connector.command.ShellCommands
 import com.vyzorix.connector.command.ShellExecExecutor
+import com.vyzorix.connector.command.UsbAttachCommand
+import com.vyzorix.connector.command.UsbDetachCommand
 import com.vyzorix.connector.config.ConfigStore
 import com.vyzorix.connector.config.ConfigVerifier
 import com.vyzorix.connector.config.PinnedServerKeys

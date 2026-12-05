@@ -74,12 +74,12 @@ import com.vyzorix.bridge.apis.SystemUiStateApi
 import com.vyzorix.bridge.apis.ThermalApi
 import com.vyzorix.bridge.apis.TimeInfoApi
 import com.vyzorix.bridge.apis.UsbAttachApi
-import com.vyzorix.bridge.apis.UsbControlApi
-import com.vyzorix.bridge.apis.UsbControlTransferApi
-import com.vyzorix.bridge.apis.UsbDetachApi
 import com.vyzorix.bridge.apis.UsbBulkApi
 import com.vyzorix.bridge.apis.UsbClaimApi
+import com.vyzorix.bridge.apis.UsbControlApi
+import com.vyzorix.bridge.apis.UsbControlTransferApi
 import com.vyzorix.bridge.apis.UsbDescriptorsApi
+import com.vyzorix.bridge.apis.UsbDetachApi
 import com.vyzorix.bridge.apis.UsbEventsApi
 import com.vyzorix.bridge.apis.UsbInterruptApi
 import com.vyzorix.bridge.apis.UsbReleaseApi

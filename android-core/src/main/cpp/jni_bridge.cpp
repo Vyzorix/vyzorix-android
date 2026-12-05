@@ -347,9 +347,9 @@ JNIEXPORT jobject JNICALL Java_com_vyzorix_capability_NativePty_sendFrameWithFds
         }
         std::vector<int> descriptors = ReadIntArray(env, fds);
 
-        Status status = vyzorix::pty::SendFdsWithPayload(
-            socket_fd, bytes.data(), bytes.size(), descriptors.data(), descriptors.size(), detail,
-            sizeof(detail));
+        Status status = vyzorix::pty::SendFdsWithPayload(socket_fd, bytes.data(), bytes.size(),
+                                                         descriptors.data(), descriptors.size(),
+                                                         detail, sizeof(detail));
 
         return MakeResult(env, status, detail);
     });

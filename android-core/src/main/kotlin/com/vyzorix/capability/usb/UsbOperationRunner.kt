@@ -28,7 +28,13 @@ object UsbOperationRunner {
 
         return when (op) {
             CLAIM ->
-                unit(operations.claim(name, args.optInt(ARG_INTERFACE, -1), args.optBoolean(ARG_FORCE)))
+                unit(
+                    operations.claim(
+                        name,
+                        args.optInt(ARG_INTERFACE, -1),
+                        args.optBoolean(ARG_FORCE),
+                    ),
+                )
 
             RELEASE -> unit(operations.releaseInterface(name, args.optInt(ARG_INTERFACE, -1)))
 

@@ -1,6 +1,7 @@
 package com.vyzorix.capability.usb
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Holds open USB devices and their file descriptors.
@@ -44,11 +45,12 @@ class UsbBroker(
     // --- Transfers ----------------------------------------------------------
     //
     // One lock per device. Two callers may drive different devices at the same
-    // time (a fleet supervisor usually does), but a device's endpoints are a
+    // time (an estate supervisor usually does), but a device's endpoints are a
     // single stream and interleaving two transfers on it corrupts the protocol
     // above us. The lock is per device, not global, for exactly that reason.
 
-    private val deviceLocks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+    private val deviceLocks =
+        ConcurrentHashMap<String, ReentrantLock>()
 
     private fun <T> withDevice(
         name: String,
@@ -58,7 +60,11 @@ class UsbBroker(
             return UsbResult.Err(UsbError(UsbError.Kind.NOT_CLAIMED, "$name is not open"))
         }
 
-        val lock = deviceLocks.computeIfAbsent(name) { java.util.concurrent.locks.ReentrantLock() }
+        val lock =
+            deviceLocks.computeIfAbsent(name) {
+                java.util.concurrent.locks
+                    .ReentrantLock()
+            }
         lock.lock()
 
         return try {
@@ -90,7 +96,8 @@ class UsbBroker(
         data: ByteArray,
         length: Int,
         timeoutMs: Int,
-    ): UsbResult<ByteArray> = withDevice(name) { operations.bulk(name, endpoint, data, length, timeoutMs) }
+    ): UsbResult<ByteArray> =
+        withDevice(name) { operations.bulk(name, endpoint, data, length, timeoutMs) }
 
     fun interrupt(
         name: String,
@@ -101,7 +108,15 @@ class UsbBroker(
     ): UsbResult<ByteArray> =
         withDevice(name) { operations.interrupt(name, endpoint, data, length, timeoutMs) }
 
-    fun descriptors(name: String): UsbResult<String> = withDevice(name) { operations.descriptors(name) }
+    /**
+     * The device's descriptor tree.
+     *
+     * Not guarded by [withDevice]: descriptors need no open descriptor (the direct
+     * path reads sysfs), and requiring one made `usb desc` fail with NOT_CLAIMED
+     * until after `usb attach` — a usability trap rather than a safety property.
+     * The host still rejects an unknown device.
+     */
+    fun descriptors(name: String): UsbResult<String> = operations.descriptors(name)
 
     /** Hot-plug events newer than [sinceSeq]. */
     fun events(sinceSeq: Long): List<UsbEvent> = host.events(sinceSeq)

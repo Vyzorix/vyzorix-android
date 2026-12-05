@@ -56,7 +56,12 @@ class VyzorixApplication : Application() {
                 .onFailure { Log.w(TAG, "startup connectivity probe failed", it) }
 
             runCatching {
-                val token = Tasks.await(FirebaseMessaging.getInstance().token, 15, TimeUnit.SECONDS)
+                val token =
+                    Tasks.await(
+                        FirebaseMessaging.getInstance().token,
+                        FCM_TOKEN_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS,
+                    )
                 if (!SignedDeviceApi(applicationContext).uploadFcmToken(token)) {
                     Log.w(TAG, "startup fcm token upload failed")
                 }
@@ -116,7 +121,8 @@ class VyzorixApplication : Application() {
         // which is the deliberate bridge-only mode.
         Log.i(
             TAG,
-            "cloud config: baseUrl='${BuildConfig.CLOUD_BASE_URL}' keyLen=${BuildConfig.SERVER_PUBLIC_KEY.length}",
+            "cloud config: baseUrl='${BuildConfig.CLOUD_BASE_URL}' " +
+                "keyLen=${BuildConfig.SERVER_PUBLIC_KEY.length}",
         )
 
         val connection =
@@ -151,5 +157,6 @@ class VyzorixApplication : Application() {
 
     private companion object {
         const val TAG = "VyzorixApplication"
+        const val FCM_TOKEN_TIMEOUT_SECONDS = 15L
     }
 }

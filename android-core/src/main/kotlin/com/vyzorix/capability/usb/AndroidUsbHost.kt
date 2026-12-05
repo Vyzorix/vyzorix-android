@@ -44,7 +44,10 @@ class AndroidUsbHost(
      */
     private val hotplug =
         object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+            override fun onReceive(
+                receiverContext: Context?,
+                intent: Intent?,
+            ) {
                 val action =
                     when (intent?.action) {
                         UsbManager.ACTION_USB_DEVICE_ATTACHED -> UsbEvents.ACTION_ATTACHED
@@ -53,7 +56,8 @@ class AndroidUsbHost(
                     }
                 val device =
                     @Suppress("DEPRECATION")
-                    (intent.getParcelableExtra(UsbManager.EXTRA_DEVICE) as? UsbDevice) ?: return
+                    (intent.getParcelableExtra(UsbManager.EXTRA_DEVICE) as? UsbDevice)
+                        ?: return
 
                 events.record(action, device.deviceName, device.vendorId, device.productId)
 
@@ -181,15 +185,15 @@ class AndroidUsbHost(
                     manufacturerName,
                 ),
             kernelDriver =
-                UsbDeviceCatalog.expectedKernelDriver(
-                    device.vendorId,
-                    device.deviceClass,
-                    interfaceClasses,
-                    device.productId,
-                ).orEmpty(),
+                UsbDeviceCatalog
+                    .expectedKernelDriver(
+                        device.vendorId,
+                        device.deviceClass,
+                        interfaceClasses,
+                        device.productId,
+                    ).orEmpty(),
         )
     }
-
 
     // --- Hardware operations ------------------------------------------------
 
@@ -256,8 +260,11 @@ class AndroidUsbHost(
 
         return try {
             val buffer =
-                if (spec.data.size >= spec.length && spec.length > 0) spec.data.copyOf()
-                else spec.data.copyOf(maxOf(spec.length, spec.data.size))
+                if (spec.data.size >= spec.length && spec.length > 0) {
+                    spec.data.copyOf()
+                } else {
+                    spec.data.copyOf(maxOf(spec.length, spec.data.size))
+                }
 
             val read =
                 connection.controlTransfer(
@@ -311,7 +318,10 @@ class AndroidUsbHost(
             connections[name] ?: return fail(UsbError.Kind.NOT_CLAIMED, "$name is not open")
         val usbEndpoint =
             findEndpoint(device, endpoint)
-                ?: return fail(UsbError.Kind.INVALID_ARGS, "no endpoint 0x%02x on $name".format(endpoint))
+                ?: return fail(
+                    UsbError.Kind.INVALID_ARGS,
+                    "no endpoint 0x%02x on $name".format(endpoint),
+                )
 
         return try {
             val buffer = if (data.isNotEmpty()) data.copyOf() else ByteArray(length)
