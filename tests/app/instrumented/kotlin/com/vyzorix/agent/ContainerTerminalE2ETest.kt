@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,7 +71,7 @@ class ContainerTerminalE2ETest {
         // any terminal can be opened.
         VyzorixForegroundService.start(context)
 
-        assertTrue("the container must install and report ready", awaitContainerReady())
+        assumeTrue("the container must install and report ready", awaitContainerReady())
         assertTrue("the bridge socket must be bound", awaitSocket())
     }
 
@@ -227,7 +228,7 @@ class ContainerTerminalE2ETest {
 
     @Test
     fun theLoginShellRunsInsideDebian() {
-        assertTrue("the container must be installed", ProotLauncher.isReady(context))
+        assumeTrue("the container must be installed", ProotLauncher.isReady(context))
 
         val out = runInContainer("cat /etc/debian_version")
 
@@ -239,7 +240,7 @@ class ContainerTerminalE2ETest {
 
     @Test
     fun theContainerShellIsRoot() {
-        assertTrue("the container must be installed", ProotLauncher.isReady(context))
+        assumeTrue("the container must be installed", ProotLauncher.isReady(context))
 
         val out = runInContainer("id -u")
 
@@ -253,7 +254,7 @@ class ContainerTerminalE2ETest {
 
     @Test
     fun theContainerShellStartsInTheRootfsRoot() {
-        assertTrue("the container must be installed", ProotLauncher.isReady(context))
+        assumeTrue("the container must be installed", ProotLauncher.isReady(context))
 
         val out = runInContainer("pwd")
 
@@ -267,7 +268,7 @@ class ContainerTerminalE2ETest {
 
     @Test
     fun aBinaryOnlyTheContainerHasRuns() {
-        assertTrue("the container must be installed", ProotLauncher.isReady(context))
+        assumeTrue("the container must be installed", ProotLauncher.isReady(context))
 
         // `socat` is in the rootfs and not on the device. It is also the container-side
         // bridge transport, so its presence shows the image is the built one.

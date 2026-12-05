@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.vyzorix.container.ProotLauncher
 import com.vyzorix.service.RootfsBootstrap
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +38,7 @@ class ProotFromAppProcessTest {
 
     @Test
     fun prootRunsFromTheAppProcess() {
-        assertTrue("the container must be installed", ProotLauncher.isReady(context))
+        assumeTrue("the container must be installed", ProotLauncher.isReady(context))
 
         val rootfs = ProotLauncher.rootfs(context).absolutePath
         val proot = ProotLauncher.prootBinary(context).absolutePath

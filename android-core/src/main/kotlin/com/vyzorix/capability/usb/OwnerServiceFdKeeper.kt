@@ -328,6 +328,7 @@ class OwnerServiceFdKeeper(
 
     private companion object {
         const val TAG = "UsbOwnerKeeper"
+
         // Generous on purpose: the first bind crosses a process start, which on a
         // slow device (or an emulator without acceleration) can take seconds. A
         // short timeout does not fail loudly — it silently falls back to opening in
