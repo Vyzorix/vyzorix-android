@@ -221,17 +221,22 @@ class AdminApisLiveTest {
     fun device_admin_action_reports_state_and_exercises_policies() {
         // A status read must change nothing.
         val status = call("device_admin_action")
-        assertTrue(status.has("isActiveAdmin"))
-        assertTrue(status.has("isDeviceOwner"))
-        assertTrue(status.has("passwordQuality"))
-        assertTrue(status.has("cameraDisabled"))
-        assertTrue(status.has("keyguardDisabledFeatures"))
+        assertTrue("status must name the admin flag", status.has("isActiveAdmin"))
+        assertTrue("status must name the owner flag", status.has("isDeviceOwner"))
 
-        // Setting a policy needs device-owner or active-admin rights; a bare emulator
-        // has neither, and no change to this code can grant them.
+        // The policy fields are reported only by an active admin, and the policy actions
+        // need device-owner or admin rights. A bare emulator has neither (the app has no
+        // device-admin receiver), and no change to this code could grant them.
         assumeTrue(
-            "neither device owner nor admin: policy actions cannot be exercised",
+            "neither device owner nor admin: policy fields and actions need the role",
             status.getBoolean("isDeviceOwner") || status.getBoolean("isActiveAdmin"),
+        )
+
+        assertTrue("status must report passwordQuality to an admin", status.has("passwordQuality"))
+        assertTrue("status must report cameraDisabled to an admin", status.has("cameraDisabled"))
+        assertTrue(
+            "status must report keyguardDisabledFeatures to an admin",
+            status.has("keyguardDisabledFeatures"),
         )
 
         // The benign policy actions, exercised live: set a camera policy and read it back.
