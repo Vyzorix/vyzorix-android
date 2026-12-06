@@ -98,6 +98,51 @@ class UpdateClient(
             throw IOException("manifest is not installable: apk=$apkName sha256=$hash")
         }
 
+        return downloadVerified(
+            url = "$baseUrl/v1/apk/${check.apkFilename}",
+            expectedSha = check.apkSha256,
+            expectedSize = check.apkSizeBytes,
+            label = check.apkFilename,
+            destination = destination,
+            onProgress = onProgress,
+        )
+    }
+
+    /** Console-driven asset install: the same download, resume and checksum. */
+    fun downloadAsset(
+        request: AssetInstallRequest,
+        destination: File,
+        onProgress: (percent: Int) -> Unit,
+        cancelled: () -> Boolean,
+    ): File =
+        downloadVerified(
+            url = request.url,
+            expectedSha = request.sha256,
+            expectedSize = request.sizeBytes,
+            label = request.name,
+            destination = destination,
+            onProgress = onProgress,
+            cancelled = cancelled,
+        )
+
+    fun downloadVerified(
+        url: String,
+        expectedSha: String,
+        expectedSize: Long,
+        label: String,
+        destination: File,
+        onProgress: (percent: Int) -> Unit = {},
+        cancelled: () -> Boolean = { false },
+    ): File {
+        // One guard, one throw: the manifest must name a file and carry the hash the
+        // download is verified against. Detekt's ThrowsCount prefers a single refusal
+        // here rather than one per field.
+        if (label.isEmpty() || expectedSha.isEmpty()) {
+            val apkName = label.ifEmpty { "(none)" }
+            val hash = expectedSha.ifEmpty { "(none)" }
+            throw IOException("manifest is not installable: apk=$apkName sha256=$hash")
+        }
+
         // The server serves the APK at /v1/apk/<name>; the name is a basename, so it
         // cannot escape the directory it is served from (the server also enforces
         // that with filepath.Base).
@@ -108,12 +153,12 @@ class UpdateClient(
         // manifest's checksum is the guarantee, so a partial file is only ever
         // *appended to* — the whole thing is verified at the end regardless of how
         // many attempts it took.
-        val partial = partialBytes(check, destination)
+        val partial = partialBytes(destination, expectedSize)
 
         val request =
             Request
                 .Builder()
-                .url("$baseUrl/v1/apk/${check.apkFilename}")
+                .url(url)
                 .apply { if (partial > 0) header("Range", "bytes=$partial-") }
                 .get()
                 .build()
@@ -131,9 +176,11 @@ class UpdateClient(
             val startAt = if (resuming) partial else 0L
             if (!resuming && destination.exists()) destination.delete()
 
+            if (cancelled()) throw IOException("install paused")
+
             // `total` is the whole file's size, not this response's, so progress is
             // measured against the finished download across attempts.
-            val remaining = body.contentLength().takeIf { it > 0 } ?: (check.apkSizeBytes - startAt)
+            val remaining = body.contentLength().takeIf { it > 0 } ?: (expectedSize - startAt)
             val total = startAt + remaining
 
             body.byteStream().use { input ->
@@ -146,18 +193,19 @@ class UpdateClient(
                         output,
                         total,
                         startAt,
-                        check.apkFilename,
+                        label,
                         onProgress,
+                        cancelled,
                     )
                 }
             }
         }
 
         val actual = sha256(destination)
-        if (!actual.equals(check.apkSha256, ignoreCase = true)) {
+        if (!actual.equals(expectedSha, ignoreCase = true)) {
             destination.delete()
 
-            throw IOException("apk checksum mismatch: expected ${check.apkSha256}, got $actual")
+            throw IOException("checksum mismatch for $label: expected $expectedSha, got $actual")
         }
 
         return destination
@@ -194,14 +242,14 @@ class UpdateClient(
      * restarted rather than appended to.
      */
     private fun partialBytes(
-        check: UpdateCheck,
         destination: File,
+        expectedSize: Long,
     ): Long {
         if (!destination.isFile) return 0
 
         val length = destination.length()
         if (length <= 0) return 0
-        if (check.apkSizeBytes > 0 && length >= check.apkSizeBytes) return 0
+        if (expectedSize > 0 && length >= expectedSize) return 0
 
         return length
     }
@@ -222,6 +270,7 @@ class UpdateClient(
         startAt: Long,
         filename: String,
         onProgress: (percent: Int) -> Unit,
+        cancelled: () -> Boolean,
     ) {
         val id = deviceId()
         val buffer = ByteArray(COPY_BUFFER)
@@ -229,6 +278,8 @@ class UpdateClient(
         var lastReportedPercent = -1
 
         while (true) {
+            if (cancelled()) throw IOException("install paused")
+
             val read = input.read(buffer)
             if (read <= 0) break
             output.write(buffer, 0, read)

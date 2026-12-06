@@ -115,3 +115,12 @@ kotlin-unused-decl:onMessageReceived   # platform-invoked push-receive override
 # AppCheckToken is abstract; getExpireTimeMillis is a required override with no
 # in-repo caller (the SDK reads it).
 kotlin-unused-decl:getExpireTimeMillis  # required override; the App Check SDK reads it
+
+# --- Console-driven asset install (Build: assets page) ---
+# The runner and its resume/pause entry points are the device half of the assets page.
+# They are built and tested now; the socket command that calls `start`/`resume`/`pause`
+# and the per-kind applier land with the server endpoint, in the same slice.
+kotlin-unused-decl:AssetInstallRunner  # device half of the assets page; wired by ASSET_INSTALL
+kotlin-unused-decl:resume              # resume button on a failed/paused install
+kotlin-unused-decl:pause               # pause button while a download runs
+kotlin-unused-decl:downloadAsset       # asset download entry; called by AssetInstallRunner's downloader
