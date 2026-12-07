@@ -1,0 +1,267 @@
+name: android-emulator-lab
+
+# Boots real emulators, installs the debug APK into each, and proves it launches.
+# This is the question android-ci cannot answer: that workflow compiles and runs JVM
+# tests; this one says whether the APK actually installs and starts on a device.
+#
+# The recipe is the one AGENTS.md documents for this repo — an x86_64 system image
+# with swiftshader and no window — repeated N times on consecutive ports by
+# scripts/run-emulator-farm.sh. The image defaults to API 33, which the service is
+# also verified on; AGENTS.md's API 28 is the other validated point. Acceleration is
+# detected at runtime: GitHub's ubuntu runners expose /dev/kvm, the KVM-less dev
+# sandbox falls back to TCG, and the boot timeout is sized for the slow path.
+#
+# ## Why shards rather than a bigger count
+#
+# A standard runner is 4 vCPU / 16 GB / ~14 GB of disk, and an API 33 emulator wants
+# ~2 GB of guest RAM plus its own process. Four is what fits; ten would need ~27 GB
+# of RAM and ~30 GB of disk. So `emulators` is the *total* and `per-runner` is the
+# density, and the plan job splits the total into shards that run as separate jobs.
+# Ten emulators is therefore three jobs (4 + 4 + 2), not one job of ten.
+#
+# Concurrency is the limit above that: a Free account runs 20 jobs at once, so the
+# practical ceiling here is 20 shards x 4 = 80 emulators.
+
+on:
+  workflow_dispatch:
+    inputs:
+      emulators:
+        description: 'Total emulators across all shards'
+        type: number
+        default: 4
+      per-runner:
+        description: 'Emulators per runner (max 4 on a standard runner)'
+        type: number
+        default: 4
+      api-level:
+        description: 'System image API level'
+        type: number
+        default: 33
+  pull_request:
+    paths:
+      - '.github/workflows/android-emulator-lab.yml'
+      - 'scripts/run-emulator-farm.sh'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-emulator-lab.yml'
+      - 'scripts/run-emulator-farm.sh'
+
+concurrency:
+  group: android-emulator-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: plan — shard the emulators
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      api: ${{ steps.plan.outputs.api }}
+    steps:
+      - name: Decide the shards
+        id: plan
+        env:
+          TOTAL: ${{ inputs.emulators || 4 }}
+          PER_RUNNER: ${{ inputs['per-runner'] || 4 }}
+          API: ${{ inputs['api-level'] || 33 }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+
+          total = int(os.environ["TOTAL"])
+          per = int(os.environ["PER_RUNNER"])
+          api = int(os.environ["API"])
+
+          # The runner is 4 vCPU / 16 GB whichever way you ask; more than four
+          # emulators per runner does not fit and only makes the run slower and
+          # likelier to fail. Clamp rather than let it look like a tuning knob.
+          # Announcements go to stderr: stdout is redirected into $GITHUB_OUTPUT, and
+          # a `::notice::` written there is parsed as a malformed output instead.
+          if per > 4:
+              print(f"::warning::per-runner={per} exceeds what a 4 vCPU / 16 GB runner "
+                    f"can host; clamping to 4. Use more shards instead.", file=sys.stderr)
+              per = 4
+          if per < 1 or total < 1:
+              raise SystemExit("emulators and per-runner must be >= 1")
+
+          shards = [
+              {"shard": i // per, "offset": i, "count": min(per, total - i)}
+              for i in range(0, total, per)
+          ]
+          print(f"::notice::{total} emulator(s) in {len(shards)} shard(s): "
+                + ", ".join(f"{s['count']} on shard {s['shard']}" for s in shards),
+                file=sys.stderr)
+          print("matrix=" + json.dumps({"include": shards}))
+          print(f"api={api}")
+          PY
+
+  build-apk:
+    name: build — debug APK (x86_64)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK + NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 platform-tools ndk;26.3.11579264 cmake;3.22.1'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # `rootfsAbi` matches the emulator so the bundled rootfs, when one is present,
+      # is the one the device can use. The universal APK is kept rather than a
+      # single-ABI one: it is what scripts/release-apk.sh ships, so the artifact this
+      # lab installs is the artifact users get.
+      - name: Assemble debug APK
+        run: >
+          ./gradlew :app:assembleDebug
+          -ProotfsAbi=x86_64
+          --no-daemon --stacktrace
+
+      - name: Locate APK
+        run: |
+          ls -la app/build/outputs/apk/debug/ || true
+          find app/build -name '*.apk' -printf '%s %p\n' | sort -rn | head
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-x86_64
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  emulator-lab:
+    name: lab — shard ${{ matrix.shard }} · ${{ matrix.count }} emulators · API ${{ needs.plan.outputs.api }}
+    needs: [plan, build-apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      EMULATOR_COUNT: ${{ matrix.count }}
+      AVD_OFFSET: ${{ matrix.offset }}
+      API_LEVEL: ${{ needs.plan.outputs.api }}
+      LAB_RESULTS: ${{ github.workspace }}/lab-results
+    steps:
+      - uses: actions/checkout@v4
+
+      # avdmanager and sdkmanager are Java programs; without a JDK on JAVA_HOME they
+      # fail with a message about the SDK rather than about Java.
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # /dev/kvm is present on these runners but not writable by the runner user.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm — software emulation only"
+
+      - name: Show the machine
+        run: |
+          nproc
+          free -m
+          df -h /
+          grep -c -E '(vmx|svm)' /proc/cpuinfo || true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      # The emulator links against these; the runner image usually has them, but a
+      # missing libX11/libpulse shows up as an unhelpful "emulator: not found".
+      - name: Install emulator dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libpulse0 libxcomposite1 libxcursor1 libxi6 libxext6 libxdamage1 \
+            libxrandr2 libxinerama1 libnss3 libgbm1 libasound2t64 2>/dev/null \
+            || sudo apt-get install -y -qq --no-install-recommends \
+                 libpulse0 libxcomposite1 libxcursor1 libxi6 libxext6 libxdamage1 \
+                 libxrandr2 libxinerama1 libnss3 libgbm1 libasound2
+
+      # GITHUB_ENV only applies to later steps, so the paths are resolved into a
+      # local first; the emulator binary lives under $SDK/emulator.
+      - name: Install emulator and system image
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/emulator" >> "$GITHUB_PATH"
+          # No `yes |`: this step runs with `-o pipefail`, so the SIGPIPE that kills
+          # `yes` when sdkmanager exits would fail the step on a successful install.
+          # setup-android has already accepted the licences.
+          sdkmanager --install \
+            "emulator" "system-images;android-${API_LEVEL};default;x86_64" > /dev/null
+          ls -l "$SDK/emulator/emulator"
+          ls -d "$SDK/system-images/android-${API_LEVEL}/default/x86_64"
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-x86_64
+          path: apk
+
+      # Resolved rather than globbed: the artifact keeps the path it was uploaded
+      # with, so the APK is not necessarily at apk/*.apk.
+      - name: Boot emulators, install, launch
+        run: |
+          find apk -type f -name '*.apk' -printf '%p %s\n'
+          apk="$(find apk -type f -name '*.apk' | head -1)"
+          [[ -n "$apk" ]] || { echo "no APK in the downloaded artifact" >&2; exit 1; }
+          chmod +x scripts/run-emulator-farm.sh
+          scripts/run-emulator-farm.sh \
+            --count "$EMULATOR_COUNT" \
+            --api "$API_LEVEL" \
+            --avd-prefix "lab${AVD_OFFSET}-" \
+            --apk "$apk"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Emulator lab — shard ${{ matrix.shard }} (${{ matrix.count }} emulators)"
+            echo '```'
+            cat "$LAB_RESULTS/summary.txt" 2>/dev/null || echo "no summary produced"
+            echo '```'
+            echo
+            echo "Disk after:"
+            echo '```'
+            df -h /
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-lab-results-${{ matrix.shard }}
+          path: |
+            lab-results/summary.txt
+            lab-results/screen-*.png
+            lab-results/logcat-*.txt
+            lab-results/crash-*.txt
+            lab-results/emulator-*.log
+          if-no-files-found: warn
+          retention-days: 7
