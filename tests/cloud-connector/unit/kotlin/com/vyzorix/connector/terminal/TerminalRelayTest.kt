@@ -288,17 +288,17 @@ class TerminalRelayTest {
     }
 
     @Test
-    fun `a failed open reports an error to the server`() {
+    fun `a failed open reports a session-scoped error to the server`() {
         val port = FakePort().apply { failOpen = true }
         val (r, _, socket) = relay(port = port)
 
         r.onFrame(openFrame("s1"))
 
-        // ERROR is not session-prefixed: the server reads its payload as a raw
-        // detail string, so the session id is logged device-side, not on the wire.
+        // ERROR is session-prefixed so the server can route it to the browser that
+        // owns the session instead of only logging it.
         val frame = socket.decoded().single()
         assertEquals(PtyFrame.TYPE_ERROR, frame.type)
-        assertEquals("", frame.sessionId)
+        assertEquals("s1", frame.sessionId)
         assertEquals("device could not open a shell", String(frame.payload))
         assertFalse(r.isOpen("s1"))
     }
@@ -425,6 +425,22 @@ class TerminalRelayTest {
     }
 
     @Test
+    fun `detachSession keeps only the named session and leaves the others attached`() {
+        val (r, port, _) = relay()
+        r.onFrame(openFrame("s1"))
+        r.onFrame(openFrame("s2"))
+
+        r.detachSession("s1")
+
+        assertTrue(r.isOpen("s1"))
+        assertTrue(r.isOpen("s2"))
+        assertEquals(emptyList<String>(), port.closed)
+        // s2 is still attached: its output goes straight to the socket.
+        port.onOutput?.invoke("s2", "live".toByteArray())
+        assertEquals(emptyList<String>(), port.closed)
+    }
+
+    @Test
     fun `a detached session past its TTL is reaped`() {
         var clock = 1_000L
         val (r, port, _) = relay(now = { clock }, detachedTtlMs = 100L)
@@ -499,5 +515,42 @@ class TerminalRelayTest {
         val (r, _, _) = relay()
 
         assertTrue(r.onFrame(PtyFrame.encodeAck(4)))
+    }
+
+    @Test
+    fun `a reconnect reaps detached sessions the server did not re-open`() {
+        var clock = 1_000L
+        val (r, port, _) = relay(now = { clock })
+
+        r.onFrame(openFrame("s1"))
+        r.onFrame(openFrame("s2"))
+        r.detachAll()
+
+        assertEquals(2, r.beginReconcile(graceMs = 2_000))
+
+        // The server re-opens only the first session.
+        r.onFrame(openFrame("s1"))
+
+        clock += 2_000
+        assertEquals(1, r.finishReconcile())
+        assertTrue(r.isOpen("s1"))
+        assertFalse(r.isOpen("s2"))
+        assertEquals(listOf("s2"), port.closed)
+    }
+
+    @Test
+    fun `reconcile does not close a session that reattached`() {
+        var clock = 1_000L
+        val (r, port, _) = relay(now = { clock })
+
+        r.onFrame(openFrame("s1"))
+        r.detachAll()
+        r.beginReconcile(graceMs = 2_000)
+        r.onFrame(openFrame("s1"))
+
+        clock += 5_000
+        assertEquals(0, r.finishReconcile())
+        assertTrue(r.isOpen("s1"))
+        assertTrue(port.closed.isEmpty())
     }
 }

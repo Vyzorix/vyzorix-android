@@ -13,7 +13,7 @@ LDLIBS := -lusb-1.0
 all: vyzorix-usb
 
 vyzorix-usb: vyzorix-usb.c
-	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
 clean:
 	rm -f vyzorix-usb

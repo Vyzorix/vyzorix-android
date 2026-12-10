@@ -1,10 +1,13 @@
 package com.vyzorix.connector
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.util.Log
 import com.vyzorix.bridge.ApiRouter
 import com.vyzorix.connector.bridge.IdentityApi
 import com.vyzorix.connector.cloud.CloudError
+import com.vyzorix.connector.cloud.CloudJson
 import com.vyzorix.connector.cloud.CommandResultFrame
 import com.vyzorix.connector.cloud.ConfigPoller
 import com.vyzorix.connector.cloud.DeviceRequestSigner
@@ -13,25 +16,43 @@ import com.vyzorix.connector.cloud.EnrollRequest
 import com.vyzorix.connector.cloud.EnrollResponse
 import com.vyzorix.connector.cloud.EnrollmentClient
 import com.vyzorix.connector.cloud.NetworkMonitor
+import com.vyzorix.connector.cloud.TYPE_LOCAL_REVOKE
+import com.vyzorix.connector.cloud.frameTypeOf
+import com.vyzorix.connector.command.AppControlClient
 import com.vyzorix.connector.command.CommandDispatcher
 import com.vyzorix.connector.config.ConfigError
 import com.vyzorix.connector.config.ConfigStore
+import com.vyzorix.connector.config.PinnedServerKeys
 import com.vyzorix.connector.deploy.ApplyResult
 import com.vyzorix.connector.deploy.DeployApplier
 import com.vyzorix.connector.deploy.DeployReporter
 import com.vyzorix.connector.enroll.EnrollOutcome
 import com.vyzorix.connector.enroll.EnrollRetry
 import com.vyzorix.connector.enroll.PairingCode
+import com.vyzorix.connector.fs.ContainerFs
+import com.vyzorix.connector.fs.FsRequestHandler
+import com.vyzorix.connector.fs.SupervisorContainerFs
+import com.vyzorix.connector.fs.TYPE_FS_REQUEST
 import com.vyzorix.connector.identity.DeviceFactsCollector
 import com.vyzorix.connector.identity.DeviceSigner
+import com.vyzorix.connector.local.LocalAuditQueue
+import com.vyzorix.connector.local.LocalAuditReporter
+import com.vyzorix.connector.local.LocalDataServer
+import com.vyzorix.connector.local.LocalRevocationClient
 import com.vyzorix.connector.telemetry.TelemetryReporter
 import com.vyzorix.connector.terminal.TerminalRelay
+import com.vyzorix.connector.update.AssetInstallRunner
+import com.vyzorix.connector.update.AssetStateReporter
 import com.vyzorix.connector.update.UpdateChecker
 import com.vyzorix.service.CloudLink
 import com.vyzorix.service.DeviceNotification
 import com.vyzorix.service.PtySessionPort
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The cloud connection, end to end: enroll, hold the WebSocket, apply the config,
@@ -71,6 +92,8 @@ class CloudConnection(
         val appVersion: String,
         val enrollmentClient: EnrollmentClient,
         val configStore: ConfigStore,
+        /** The pinned server keys, shared with the local grant verifier. */
+        val serverKeys: PinnedServerKeys,
         val wsClientFactory: (DeviceWsClient.Listener) -> DeviceWsClient,
         val dispatcherFactory: (deviceId: String) -> CommandDispatcher,
         val notification: DeviceNotification,
@@ -81,6 +104,12 @@ class CloudConnection(
         // Run on connect: a device that has been offline checks as soon as it can
         // reach the server.
         val updateChecker: UpdateChecker? = null,
+        // Console-driven asset installs, or null when the app supplied no applier. The
+        // service reaches it only to resume/pause from the notification.
+        val assetInstall: AssetInstallRunner? = null,
+        // Reports the installed-asset snapshot on connect, so a device that installed
+        // something while offline is visible to the console once it reconnects.
+        val assetReporter: AssetStateReporter? = null,
         /**
          * Applies a verified config's apps: fetch, verify, install, write the
          * registry. Null when the build has no deploy applier (a test, bridge-only).
@@ -97,6 +126,16 @@ class CloudConnection(
          * (like the clock) so a test needs no ConnectivityManager.
          */
         val connectivityUp: () -> Boolean = { true },
+        /**
+         * Buffered local-mode audit events. The browser talks to the loopback port,
+         * so this buffer is the only record of what happened there until a flush
+         * reaches the server (R-L-11).
+         */
+        val localAudit: LocalAuditQueue? = null,
+        /** Sends the buffer on reconnect; null when the build has no cloud. */
+        val localAuditReporter: LocalAuditReporter? = null,
+        /** Asks the server which leases it revoked while this device was offline. */
+        val localRevocations: LocalRevocationClient? = null,
     )
 
     private val context = deps.context
@@ -111,11 +150,26 @@ class CloudConnection(
     private val notification = deps.notification
     private val telemetrySource = deps.telemetrySource
     private val updateChecker = deps.updateChecker
+    private val assetInstall = deps.assetInstall
+    private val assetReporter = deps.assetReporter
     private val deployApplier = deps.deployApplier
     private val tierHint = deps.tierHint
     private val clock = deps.clock
     private val connectivityUp = deps.connectivityUp
+    private val localAudit = deps.localAudit
+    private val localAuditReporter = deps.localAuditReporter
+    private val localRevocations = deps.localRevocations
     private val running = AtomicBoolean(false)
+
+    /**
+     * Leases revoked while the loopback server did not exist yet.
+     *
+     * A revocation can arrive before [attachPtyPort] builds the server, and dropping
+     * it would leave the lease working. Held here and applied when the server starts.
+     */
+    private val pendingRevocations: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet()
 
     /**
      * Retries a failed enroll until it succeeds.
@@ -127,6 +181,10 @@ class CloudConnection(
     private val enrollRetry = EnrollRetry()
     private var wsClient: DeviceWsClient? = null
     private var dispatcher: CommandDispatcher? = null
+    private var fsHandler: FsRequestHandler? = null
+    private var containerFs: ContainerFs? = null
+    private var ptyPort: PtySessionPort? = null
+    private var localServer: LocalDataServer? = null
 
     /** Reports telemetry while the socket is up. Null until the connection starts. */
     private var telemetry: TelemetryReporter? = null
@@ -217,6 +275,10 @@ class CloudConnection(
                 enrollRetry.run(
                     shouldContinue = { running.get() },
                     attempt = { attemptEnroll() },
+                    // A failed attempt must not leave "Starting…" on screen forever:
+                    // say the cloud is unreachable, why, and that the device stays
+                    // offline while the loop keeps retrying.
+                    onRetry = { _, detail -> notification.cloudUnreachable(detail) },
                 )
 
             if (!running.get()) return@Thread
@@ -226,6 +288,9 @@ class CloudConnection(
             // `Enrolled` and `AlreadyClaimed` both mean the server knows the device.
             if (outcome is EnrollOutcome.Rejected) {
                 Log.w(TAG, "not opening the socket: enrollment was refused")
+                // Terminal, so the retry loop will not clear this: show why the device
+                // is staying offline rather than a permanent "Starting…".
+                notification.cloudUnreachable("enrollment refused: ${outcome.detail}")
 
                 return@Thread
             }
@@ -295,6 +360,8 @@ class CloudConnection(
         // keep waking a connection that is being torn down.
         networkMonitor?.stop()
         networkMonitor = null
+        localServer?.stop()
+        localServer = null
         // Unlike a socket drop — which *detaches* sessions so their shells survive a
         // reconnect — an explicit stop reaps them. The service is going away, so the
         // port and its shells go with it; leaving a detached shell behind would leak
@@ -323,6 +390,14 @@ class CloudConnection(
     /** The device id, once known. Empty before enroll completes. */
     override fun deviceId(): String = deviceId
 
+    /** The notification's Resume button: continue a failed or paused asset install. */
+    override fun resumeAssetInstall(): Boolean = assetInstall?.resume() ?: false
+
+    /** The notification's Pause button: stop the running install at its next checkpoint. */
+    override fun pauseAssetInstall() {
+        assetInstall?.pause()
+    }
+
     /**
      * Attaches the PTY side, so user terminal frames on the cloud socket reach
      * the device's shells.
@@ -331,6 +406,8 @@ class CloudConnection(
      * are the service's; the port is the only thing it needs from it.
      */
     override fun attachPtyPort(port: PtySessionPort) {
+        ptyPort = port
+        startLocalServer()
         terminalRelay =
             TerminalRelay(
                 port = port,
@@ -546,12 +623,27 @@ class CloudConnection(
                 }
 
                 override fun onConnected() {
-                    // Reap any detached session that outlived its TTL while we were
-                    // offline. A reconnect does not necessarily re-open every session
-                    // (the user may have closed the tab), so this is where the
-                    // device's own bound is enforced rather than waiting for a re-OPEN
-                    // that may never come.
+                    // The server re-OPENs every session it still holds. Give it a
+                    // moment, then close detached sessions it did not re-open: they
+                    // are orphans from a server restart and would otherwise hold the
+                    // device's session cap until the ten-minute TTL.
                     terminalRelay?.let { relay ->
+                        if (relay.beginReconcile() > 0) {
+                            Thread({
+                                runCatching { Thread.sleep(TerminalRelay.RECONCILE_GRACE_MS) }
+                                val orphaned = relay.finishReconcile()
+                                if (orphaned > 0) {
+                                    Log.i(
+                                        TAG,
+                                        "reaped $orphaned orphaned terminal session(s) " +
+                                            "after reconnect",
+                                    )
+                                }
+                            }, "vyzorix-pty-reconcile").apply { isDaemon = true }.start()
+                        }
+
+                        // Reap any detached session that outlived its TTL while we
+                        // were offline.
                         val reaped = relay.reapDetached()
                         if (reaped > 0) {
                             Log.i(TAG, "reaped $reaped detached terminal session(s) on connect")
@@ -578,6 +670,24 @@ class CloudConnection(
                             isDaemon = true
                             start()
                         }
+                    }
+
+                    // Report the installed-asset snapshot on this connection. A device
+                    // that installed while offline is otherwise invisible to the
+                    // console until it pushes again.
+                    assetReporter?.let { reporter ->
+                        Thread({ reporter.report() }, "vyzorix-asset-report").apply {
+                            isDaemon = true
+                            start()
+                        }
+                    }
+
+                    // Local mode: flush what the loopback data plane buffered while
+                    // offline, and drop any lease revoked in the meantime. Both are
+                    // on their own thread because each is a network round-trip.
+                    Thread({ syncLocalMode() }, "vyzorix-local-sync").apply {
+                        isDaemon = true
+                        start()
                     }
                 }
 
@@ -606,7 +716,123 @@ class CloudConnection(
         wsClient?.connect()
     }
 
+    private fun ensureFsHandler(): FsRequestHandler =
+        fsHandler
+            ?: FsRequestHandler(containerFs(), send = { text -> sendText(text) }).also {
+                fsHandler =
+                    it
+            }
+
+    private fun containerFs(): ContainerFs =
+        containerFs
+            ?: SupervisorContainerFs(
+                AppControlClient(File(context.filesDir, "apps/supervisor.sock")),
+            ).also { containerFs = it }
+
+    /**
+     * Starts the loopback data plane. It serves the terminal and file APIs to a
+     * browser on this phone; the signed grant, not the socket, is the authority.
+     */
+    private fun startLocalServer() {
+        if (localServer != null) return
+
+        localServer =
+            LocalDataServer(
+                deviceId = uuid,
+                serverKeys = deps.serverKeys,
+                fs = containerFs(),
+                ptyPort = ptyPort,
+                version = appVersion,
+                log = { message -> Log.i(TAG, message) },
+                audit = { event -> localAudit?.record(event) },
+                online = connectivityUp,
+                // The identity key signs the channel handshake, so the console can
+                // prove the loopback peer is this device.
+                deviceSigner = signer,
+                screenManager =
+                    com.vyzorix.screens.ScreenManagerHolder
+                        .forContext(context),
+                iconLoader = { packageName, size -> loadIcon(packageName, size) },
+                context = context,
+            ).also { server ->
+                server.start()
+                // A revocation that arrived before the server existed is applied now,
+                // not lost.
+                for (grantId in pendingRevocations) server.revoke(grantId)
+                pendingRevocations.clear()
+            }
+    }
+
+    /** Renders a package icon to PNG for the launcher's `icons_request`. */
+    private fun loadIcon(
+        packageName: String,
+        size: Int,
+    ): ByteArray? {
+        val drawable =
+            runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
+                ?: return null
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+
+        return out.toByteArray()
+    }
+
+    /** Ends a lease locally: closes its sessions and refuses it from now on. */
+    private fun revokeLocalGrant(grantId: String) {
+        if (grantId.isEmpty()) return
+
+        val server = localServer
+        if (server == null) {
+            pendingRevocations.add(grantId)
+
+            return
+        }
+
+        Log.i(TAG, "local grant $grantId revoked by the server")
+        server.revoke(grantId)
+    }
+
+    /** Flushes buffered local-mode audit events and applies revocations missed offline. */
+    private fun syncLocalMode() {
+        localAuditReporter?.let { reporter ->
+            val flushed = reporter.flush()
+            if (flushed > 0) Log.i(TAG, "flushed $flushed buffered local audit event(s)")
+        }
+
+        localRevocations?.let { client ->
+            for (grantId in client.fetch()) revokeLocalGrant(grantId)
+        }
+    }
+
     private fun handleTextFrame(raw: String) {
+        val type = frameTypeOf(raw)
+
+        if (type == TYPE_LOCAL_REVOKE) {
+            val grantId =
+                runCatching {
+                    CloudJson.json
+                        .parseToJsonElement(
+                            raw,
+                        ).jsonObject["grantId"]
+                        ?.jsonPrimitive
+                        ?.content
+                }.getOrNull().orEmpty()
+            revokeLocalGrant(grantId)
+
+            return
+        }
+
+        if (type == TYPE_FS_REQUEST) {
+            ensureFsHandler().handle(raw)
+
+            return
+        }
+
         val dispatcher =
             this.dispatcher ?: run {
                 Log.w(TAG, "a frame arrived before the dispatcher existed; dropped")

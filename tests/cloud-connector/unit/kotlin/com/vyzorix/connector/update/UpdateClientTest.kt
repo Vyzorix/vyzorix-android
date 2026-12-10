@@ -215,6 +215,28 @@ class UpdateClientTest {
     }
 
     @Test
+    fun `an asset download uses the same verification and reports progress`() {
+        val payload = "asset-bytes".toByteArray()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(okio.Buffer().write(payload)))
+
+        val destination = File.createTempFile("asset", ".tgz").apply { delete() }
+        val request =
+            AssetInstallRequest(
+                kind = "adb",
+                name = "adb-arm64.tar.gz",
+                url = server.url("/asset").toString(),
+                sha256 = sha256(payload),
+                sizeBytes = payload.size.toLong(),
+            )
+        val percents = mutableListOf<Int>()
+
+        val file = client().downloadAsset(request, destination, { percents += it }, { false })
+
+        assertEquals("asset-bytes", file.readText())
+        assertEquals("the bar must reach 100%", 100, percents.last())
+    }
+
+    @Test
     fun `matches is true only for a file whose checksum equals the manifest`() {
         val bytes = "the apk bytes".toByteArray()
         val file = File.createTempFile("update", ".apk").apply { writeBytes(bytes) }

@@ -12,7 +12,12 @@ import com.vyzorix.bridge.AndroidSocketServer
 import com.vyzorix.bridge.ApiCatalogue
 import com.vyzorix.bridge.ApiRouter
 import com.vyzorix.bridge.SessionTokenRegistry
+import com.vyzorix.bridge.apis.AppLaunchDisplayApi
 import com.vyzorix.bridge.apis.BluetoothControlApi
+import com.vyzorix.bridge.apis.ScreenCreateApi
+import com.vyzorix.bridge.apis.ScreenDestroyApi
+import com.vyzorix.bridge.apis.ScreenInputApi
+import com.vyzorix.bridge.apis.ScreenListApi
 import com.vyzorix.bridge.apis.SessionApi
 import com.vyzorix.bridge.apis.SmsReceivedApi
 import com.vyzorix.bridge.apis.UsbAttachApi
@@ -32,8 +37,10 @@ import com.vyzorix.capability.PtyRequest
 import com.vyzorix.capability.PtyResult
 import com.vyzorix.capability.usb.OwnerServiceFdKeeper
 import com.vyzorix.capability.usb.UsbBroker
+import com.vyzorix.container.ContainerLauncher
 import com.vyzorix.container.ProotLauncher
 import com.vyzorix.permissions.PermissionRequester
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -100,6 +107,15 @@ class VyzorixForegroundService : Service() {
     @Volatile
     private var supervisorRestarts = 0
 
+    /**
+     * The rootfs the supervisor and every shell use for this service's lifetime.
+     *
+     * Pinned on first use so a mid-run tier install or runtime change cannot make the
+     * file manager and the shell disagree. A runtime change applies on the next
+     * service start, which is what `restartRequired` already tells the caller.
+     */
+    private val containerRoot: File by lazy { ContainerLauncher.rootfs(this) }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -117,8 +133,22 @@ class VyzorixForegroundService : Service() {
         // as a foreground-service start, so the service is already being promoted; the
         // action itself needs no special handling — the fact that onStartCommand ran is
         // the start. It is logged so the path is visible.
-        if (intent?.action == ACTION_START) {
-            Log.i(TAG, "start requested from the notification")
+        when (intent?.action) {
+            ACTION_START -> Log.i(TAG, "start requested from the notification")
+
+            // The asset-install notification's Resume/Pause buttons. The install runs
+            // in the connector, which the service reaches only through the CloudLink;
+            // the provider is the same object, and is readable before this service's
+            // own field is assigned.
+            ACTION_RESUME_ASSET -> {
+                val resumed = (cloudLink ?: CloudLinkProvider.get())?.resumeAssetInstall() ?: false
+                Log.i(TAG, "asset install resume requested: started=$resumed")
+            }
+
+            ACTION_PAUSE_ASSET -> {
+                (cloudLink ?: CloudLinkProvider.get())?.pauseAssetInstall()
+                Log.i(TAG, "asset install pause requested")
+            }
         }
 
         // Re-post the foreground notification on every start, not just in onCreate.
@@ -131,7 +161,12 @@ class VyzorixForegroundService : Service() {
 
         if (running.compareAndSet(false, true)) {
             instance = this
-            start()
+            // The startup body provisions the container, installs the rootfs/CLI and
+            // starts the supervisor. On a cold emulator that is tens of seconds, and
+            // running it on the main thread ANR'd the service ("executing service").
+            // The service is already promoted by startForeground() above, so the body
+            // belongs on its own thread.
+            Thread { start() }.apply { name = "vyzorix-start" }.start()
         }
 
         return START_STICKY
@@ -265,20 +300,28 @@ class VyzorixForegroundService : Service() {
         // the instrumented tests run — the terminal path was therefore unavailable to
         // any in-process caller, even though the container, the broker and the bridge were
         // all up.
-        cloudLink = CloudLinkProvider.get()
-        if (cloudLink == null) {
-            // Bridge-only: a build with no cloud config, or one whose anchor would not
-            // parse. Said out loud because the alternative is a device that silently
-            // never enrolls and looks identical to one whose enroll failed.
-            Log.w(TAG, "no cloud link installed; running bridge-only (no enroll, no socket)")
-        } else {
-            Log.i(TAG, "starting the cloud link")
-        }
-
-        cloudLink?.registerApis(router)
+        // The connection is built lazily, off the main thread. Building it in
+        // Application.onCreate blocked the process before the service could reach
+        // startForeground(), which the system treats as a missed FGS promotion and
+        // kills. The service is promoted first; the cloud link follows.
         val port = buildTerminalPort()
-        cloudLink?.attachPtyPort(port)
-        cloudLink?.start()
+        Thread {
+            val link = CloudLinkProvider.getOrCreate()
+            cloudLink = link
+            if (link == null) {
+                // Bridge-only: a build with no cloud config, or one whose anchor would
+                // not parse. Said out loud because the alternative is a device that
+                // silently never enrolls and looks identical to one whose enroll failed.
+                Log.w(TAG, "no cloud link installed; running bridge-only (no enroll, no socket)")
+
+                return@Thread
+            }
+
+            Log.i(TAG, "starting the cloud link")
+            link.registerApis(router)
+            link.attachPtyPort(port)
+            link.start()
+        }.apply { name = "vyzorix-cloud" }.start()
 
         Log.i(TAG, "service started")
     }
@@ -331,17 +374,18 @@ class VyzorixForegroundService : Service() {
             // and gated rather than deleted, so the fix has somewhere to land and the
             // reason lives beside it.
             val tmux =
-                if (TMUX_REATTACH_ENABLED && ProotLauncher.hasTmux(this)) {
+                if (TMUX_REATTACH_ENABLED && ContainerLauncher.hasTmux(this, containerRoot)) {
                     TMUX_SESSION_PREFIX + sessionId
                 } else {
                     null
                 }
 
-            ProotLauncher.loginShellRequest(
+            ContainerLauncher.loginShellRequest(
                 this,
                 token,
                 tmuxSession = tmux,
                 identityJson = identityJson,
+                rootfs = containerRoot,
             )
         } else {
             ProotLauncher.uncontainedShellRequest(this, token)
@@ -367,7 +411,7 @@ class VyzorixForegroundService : Service() {
 
         try {
             val builder =
-                ProcessBuilder(ProotLauncher.supervisorArgs(this))
+                ProcessBuilder(ProotLauncher.supervisorArgs(this, containerRoot))
                     .redirectErrorStream(true)
                     // The proot launcher reads PROOT_TMP_DIR (and, on API <= 28,
                     // PROOT_NO_SECCOMP) from its own environment, before it execs
@@ -482,6 +526,10 @@ class VyzorixForegroundService : Service() {
         // it is constructed here like `session` rather than being a catalogue
         // singleton. Registering them makes usb_attach/usb_detach reachable and
         // keeps `ApiCatalogue.names` (and so `apis.txt`) honest about them.
+        val screens =
+            com.vyzorix.screens.ScreenManagerHolder
+                .forContext(this)
+
         return ApiCatalogue
             .registerAll(ApiRouter(permissions = PermissionRequester(this)))
             .register(SessionApi.NAME, sessionApi)
@@ -497,6 +545,11 @@ class VyzorixForegroundService : Service() {
             .register(UsbDescriptorsApi.NAME, UsbDescriptorsApi(usbBroker))
             .register(SmsReceivedApi.NAME, smsReceived)
             .register(BluetoothControlApi.NAME, bluetoothControl)
+            .register(AppLaunchDisplayApi.NAME, AppLaunchDisplayApi(screens))
+            .register(ScreenListApi.NAME, ScreenListApi(screens))
+            .register(ScreenCreateApi.NAME, ScreenCreateApi(screens))
+            .register(ScreenDestroyApi.NAME, ScreenDestroyApi(screens))
+            .register(ScreenInputApi.NAME, ScreenInputApi(screens))
     }
 
     /**
@@ -532,7 +585,7 @@ class VyzorixForegroundService : Service() {
                 sessionId,
                 deviceId,
                 userId,
-                ProotLauncher.loginShellRequest(this, token.token),
+                ContainerLauncher.loginShellRequest(this, token.token, rootfs = containerRoot),
             )
         if (opened is PtyResult.Err) return opened
 
@@ -792,6 +845,13 @@ class VyzorixForegroundService : Service() {
          * and must never be opened as an app.
          */
         const val ACTION_START = "com.vyzorix.service.action.START"
+
+        /** The asset-install notification's Resume action: continues a failed/paused install. */
+        const val ACTION_RESUME_ASSET = "com.vyzorix.service.action.RESUME_ASSET"
+
+        /** The asset-install notification's Pause action: stops at the next checkpoint. */
+        const val ACTION_PAUSE_ASSET = "com.vyzorix.service.action.PAUSE_ASSET"
+
         private const val SHUTDOWN_TIMEOUT_MS = 3000L
 
         /**

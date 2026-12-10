@@ -4,6 +4,8 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -88,17 +90,8 @@ class UpdateClient(
         check: UpdateCheck,
         destination: File,
         onProgress: (percent: Int) -> Unit = {},
-    ): File {
-        // One guard, one throw: the manifest must name a file and carry the hash the
-        // download is verified against. Detekt's ThrowsCount prefers a single refusal
-        // here rather than one per field.
-        if (check.apkFilename.isEmpty() || check.apkSha256.isEmpty()) {
-            val apkName = check.apkFilename.ifEmpty { "(none)" }
-            val hash = check.apkSha256.ifEmpty { "(none)" }
-            throw IOException("manifest is not installable: apk=$apkName sha256=$hash")
-        }
-
-        return downloadVerified(
+    ): File =
+        downloadVerified(
             url = "$baseUrl/v1/apk/${check.apkFilename}",
             expectedSha = check.apkSha256,
             expectedSize = check.apkSizeBytes,
@@ -106,7 +99,6 @@ class UpdateClient(
             destination = destination,
             onProgress = onProgress,
         )
-    }
 
     /** Console-driven asset install: the same download, resume and checksum. */
     fun downloadAsset(
@@ -125,7 +117,7 @@ class UpdateClient(
             cancelled = cancelled,
         )
 
-    fun downloadVerified(
+    private fun downloadVerified(
         url: String,
         expectedSha: String,
         expectedSize: Long,
@@ -138,14 +130,14 @@ class UpdateClient(
         // download is verified against. Detekt's ThrowsCount prefers a single refusal
         // here rather than one per field.
         if (label.isEmpty() || expectedSha.isEmpty()) {
-            val apkName = label.ifEmpty { "(none)" }
+            val assetName = label.ifEmpty { "(none)" }
             val hash = expectedSha.ifEmpty { "(none)" }
-            throw IOException("manifest is not installable: apk=$apkName sha256=$hash")
+            throw IOException("asset is not installable: name=$assetName sha256=$hash")
         }
 
-        // The server serves the APK at /v1/apk/<name>; the name is a basename, so it
-        // cannot escape the directory it is served from (the server also enforces
-        // that with filepath.Base).
+        // The name is a basename on the server side, and the destination is chosen by
+        // the caller (the OTA staging dir, or the asset staging dir), so this only has
+        // to make sure the parent exists.
         destination.parentFile?.mkdirs()
 
         // Resume: a partial file from a previous attempt (the network dropped
@@ -169,7 +161,7 @@ class UpdateClient(
             val resuming = partial > 0 && response.code == HTTP_PARTIAL
             requireUsableResponse(response.code, response.isSuccessful, partial, resuming)
 
-            val body = response.body ?: throw IOException("apk download returned no body")
+            val body = response.body ?: throw IOException("download returned no body for $label")
 
             // A 200 to a Range request means the server will not resume, so the file
             // must be rewritten from the start; a 206 appends.
@@ -226,10 +218,10 @@ class UpdateClient(
         resuming: Boolean,
     ) {
         if (!successful) {
-            throw IOException("apk download failed: HTTP $code")
+            throw IOException("download failed: HTTP $code")
         }
         if (partial > 0 && !resuming && code != HTTP_OK) {
-            throw IOException("apk download failed: HTTP $code")
+            throw IOException("download failed: HTTP $code")
         }
     }
 
@@ -300,6 +292,50 @@ class UpdateClient(
         }
     }
 
+    /**
+     * Reports an asset-install stage to the server, best-effort. Never throws.
+     *
+     * The download byte count is reported by [reportProgress]; this carries the
+     * stage and detail the console's progress page shows, for every asset kind
+     * (not just the APK).
+     */
+    fun reportAssetStage(
+        kind: String,
+        name: String,
+        version: String,
+        stage: String,
+        percent: Int,
+        detail: String,
+    ) {
+        val id = deviceId()
+        if (id.isEmpty()) return
+
+        val payload =
+            buildJsonObject {
+                put("deviceId", id)
+                put("filename", name)
+                put("kind", kind)
+                put("name", name)
+                put("version", version)
+                put("stage", stage)
+                put("detail", detail)
+                put("progress", percent)
+            }.toString()
+
+        try {
+            val request =
+                Request
+                    .Builder()
+                    .url("$baseUrl/v1/download-progress")
+                    .post(payload.toByteArray().toRequestBody(JSON_MEDIA))
+                    .build()
+
+            http.newCall(request).execute().close()
+        } catch (e: Exception) {
+            android.util.Log.d(TAG, "asset stage report failed (ignored): ${e.message}")
+        }
+    }
+
     /** Reports progress, best-effort. Never throws. */
     private fun reportProgress(
         deviceId: String,
@@ -309,13 +345,13 @@ class UpdateClient(
         percent: Int,
     ) {
         val payload =
-            buildString {
-                append("{\"deviceId\":\"").append(deviceId).append("\",")
-                append("\"filename\":\"").append(filename).append("\",")
-                append("\"bytesLoaded\":").append(loaded).append(",")
-                append("\"totalBytes\":").append(total).append(",")
-                append("\"progress\":").append(percent).append("}")
-            }
+            buildJsonObject {
+                put("deviceId", deviceId)
+                put("filename", filename)
+                put("bytesLoaded", loaded)
+                put("totalBytes", total)
+                put("progress", percent)
+            }.toString()
 
         try {
             val request =

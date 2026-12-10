@@ -1,3 +1,5 @@
+@file:Suppress("ktlint:standard:max-line-length")
+
 package com.vyzorix.connector.telemetry
 
 import androidx.test.ext.junit.runners.AndroidJUnit4

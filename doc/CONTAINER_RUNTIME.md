@@ -129,8 +129,8 @@ vyzorix container_runtime            # provisioning.state: running → ready
 ```
 
 `container_runtime` reports `provisioning: {state, step, done, error}` and
-`provisioningSupported`. A shell that is already open keeps the runtime it started
-with; the next one starts the engine.
+`provisioningSupported`. The supervisor and every shell are pinned to the rootfs
+chosen at service start; the next service start uses the new runtime.
 
 ### From the server
 
@@ -165,9 +165,10 @@ and the binary later disappears (a rootfs reinstall), the shell opens on proot r
 than not opening at all. `fellBack` and `reason` say so, which is the difference
 between a degraded device and a mysterious one.
 
-A shell that is already open keeps the runtime it started on; the next one uses the
-new setting. The API reports `restartRequired` rather than restarting behind the
-caller's back.
+The supervisor and every shell are pinned to the rootfs chosen at service start, so
+the file manager and the shell cannot disagree about which tree they are on. The new
+runtime takes effect on the next service start; the API reports `restartRequired`
+rather than restarting behind the caller's back.
 
 ## The docker specifics
 

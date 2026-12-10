@@ -51,6 +51,14 @@ class EnrollRetry(
     fun run(
         shouldContinue: () -> Boolean,
         attempt: () -> EnrollOutcome,
+        /**
+         * Called before each retry wait, with the attempt number and the reason.
+         *
+         * The connection uses it to replace "Starting…" with an explicit
+         * "cloud unreachable — staying offline" state and the reason, instead of a
+         * notification that looks like a hang while the loop retries.
+         */
+        onRetry: (attempt: Int, detail: String) -> Unit = { _, _ -> },
     ): EnrollOutcome {
         var n = 0
 
@@ -74,6 +82,7 @@ class EnrollRetry(
                         TAG,
                         "enroll attempt $n failed (${outcome.detail}); retrying in ${wait}ms",
                     )
+                    onRetry(n, outcome.detail)
                     sleep(wait)
                 }
 

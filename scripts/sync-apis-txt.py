@@ -52,6 +52,34 @@ HEADER = """# The Android APIs exposed to the container as commands.
 """
 
 
+def find_declared_name(apis_dir: str, cls: str):
+    """The `const val NAME` belonging to [cls].
+
+    Most handlers are one class per file, so `<cls>.kt` is the fast path. The USB
+    transfer APIs share `UsbTransferApis.kt`, so a miss falls back to scanning the
+    directory for the class declaration and taking the first `NAME` after it.
+    """
+    direct = os.path.join(apis_dir, cls + ".kt")
+    if os.path.exists(direct):
+        declared = re.search(r'const val NAME = "(\w+)"', open(direct).read())
+        if declared:
+            return declared.group(1)
+
+    pattern = re.compile(r'(?:class|object)\s+' + re.escape(cls) + r'\b')
+    for name in sorted(os.listdir(apis_dir)):
+        if not name.endswith(".kt"):
+            continue
+        text = open(os.path.join(apis_dir, name)).read()
+        match = pattern.search(text)
+        if not match:
+            continue
+        declared = re.search(r'const val NAME = "(\w+)"', text[match.end():])
+        if declared:
+            return declared.group(1)
+
+    return None
+
+
 def main() -> int:
     source = open(CATALOGUE).read()
 
@@ -69,20 +97,14 @@ def main() -> int:
     apis_dir = os.path.join(REPO, "android-core/src/main/kotlin/com/vyzorix/bridge/apis")
     names = []
     for cls in classes:
-        path = os.path.join(apis_dir, cls + ".kt")
-        if not os.path.exists(path):
-            print(f"sync-apis-txt: {cls} is in the catalogue but {path} does not exist",
+        declared = find_declared_name(apis_dir, cls)
+        if declared is None:
+            print(f"sync-apis-txt: {cls} has no `const val NAME` in {apis_dir}",
                   file=sys.stderr)
 
             return 1
 
-        declared = re.search(r'const val NAME = "(\w+)"', open(path).read())
-        if not declared:
-            print(f"sync-apis-txt: {cls} has no `const val NAME`", file=sys.stderr)
-
-            return 1
-
-        names.append(declared.group(1))
+        names.append(declared)
 
     # `session` is registered by the service, not in the map, because its handler
     # needs the service's session table. It is still a real command.

@@ -38,20 +38,22 @@ class VyzorixApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // Firebase first: App Check must be installed before the first signed
-        // request, and the messaging service can be started by the system at any
-        // moment after this call.
-        runCatching { VyzorixFirebase.init(this) }
-            .onFailure { Log.e(TAG, "firebase init failed; push and app check are off", it) }
-
         // The status preset reports the last connectivity probe. The probe needs
         // OkHttp and the build config, so it lives here and the connector asks for
         // the cached answer.
         PresetHooks.installProbe { ConnectivityProbe.lastJson() }
 
-        // Probe and register the push token off the main thread: both do network I/O
-        // and neither may delay the first frame.
+        // Firebase, the connectivity probe and the FCM token upload all run off the
+        // main thread. Firebase init installs App Check and Analytics and can take
+        // seconds on a cold emulator; doing it here blocked the foreground service
+        // from reaching startForeground() within the system's 5s window, which ANR'd
+        // and killed the agent. The service starts immediately now; App Check is
+        // installed before the first signed request, which is the only ordering that
+        // matters.
         Thread {
+            runCatching { VyzorixFirebase.init(applicationContext) }
+                .onFailure { Log.e(TAG, "firebase init failed; push and app check are off", it) }
+
             runCatching { ConnectivityProbe.probeNow() }
                 .onFailure { Log.w(TAG, "startup connectivity probe failed", it) }
 
@@ -98,6 +100,9 @@ class VyzorixApplication : Application() {
                 // free of ~90 MB most devices never use.
                 runscSha256 = BuildConfig.RUNSC_SHA256,
                 dockerSha256 = BuildConfig.DOCKER_SHA256,
+                // The opt-in container tier (podman + runsc). Empty disables the
+                // runsc/docker provisioning path rather than fetching it unverified.
+                containerTierSha256 = BuildConfig.CONTAINER_TIER_SHA256,
                 // The wireless-debugging client: fetched when the shell tier is on.
                 adbSha256 = BuildConfig.ADB_SHA256,
                 // A plain URL stream. The rootfs is fetched once, from a release, and
@@ -121,24 +126,38 @@ class VyzorixApplication : Application() {
         // which is the deliberate bridge-only mode.
         Log.i(
             TAG,
-            "cloud config: baseUrl='${BuildConfig.CLOUD_BASE_URL}' " +
+            "cloud config: baseUrl='${CloudRuntimeConfig.baseUrl(this)}' " +
                 "keyLen=${BuildConfig.SERVER_PUBLIC_KEY.length}",
         )
 
-        val connection =
+        // One installer instance for both the OTA path and a console-pushed APK, so a
+        // pushed APK and an automatic update use the same standing prompt.
+        val apkInstaller = AndroidApkInstaller(this)
+        // The per-kind placement and the installed-state lookup share one object: the
+        // marker `apply` writes is the marker `installed` reads.
+        val assetInstaller = AndroidAssetInstaller(this, apkInstaller)
+
+        CloudLinkProvider.installFactory {
             try {
                 CloudConnectionFactory.create(
                     context = this,
-                    baseUrl = BuildConfig.CLOUD_BASE_URL,
+                    baseUrl = CloudRuntimeConfig.baseUrl(this),
                     serverPublicKeyPem = BuildConfig.SERVER_PUBLIC_KEY,
-                    appVersion = BuildConfig.VERSION_NAME,
-                    appVersionCode = BuildConfig.VERSION_CODE,
+                    appBuild =
+                        CloudConnectionFactory.AppBuild(
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE,
+                        ),
                     // The install step needs an Activity and a manifest provider, so it
                     // lives in this module and is handed across the seam.
-                    apkInstaller = AndroidApkInstaller(this),
+                    apkInstaller = apkInstaller,
                     // Tier 2 when the wireless-debugging shell is ready; root is
                     // detected by the platform and stays tier 3.
                     tierHint = AdbShellProvisioner.tierHint(this),
+                    // Console-driven assets: download via the same UpdateClient, place
+                    // per kind here, and skip a healthy copy that already matches.
+                    assetInstall =
+                        CloudConnectionFactory.AssetInstallSeam(assetInstaller, assetInstaller),
                 )
             } catch (t: Throwable) {
                 // A *malformed* anchor lands here, not the empty-anchor case (that
@@ -149,10 +168,9 @@ class VyzorixApplication : Application() {
 
                 null
             }
+        }
 
-        CloudLinkProvider.install(connection)
-
-        Log.i(TAG, "cloud connection installed=${connection != null}")
+        Log.i(TAG, "cloud connection factory installed")
     }
 
     private companion object {

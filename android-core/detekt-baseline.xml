@@ -1,0 +1,75 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>LongParameterList:ScreenManager.kt$ScreenManager$( screenId: String, action: String, x: Double = 0.0, y: Double = 0.0, x2: Double = 0.0, y2: Double = 0.0, durationMs: Int = 300, keycode: Int = 0, text: String = "", )</ID>
+    <ID>MagicNumber:AppActivitiesApi.kt$AppActivitiesApi$0x10000000</ID>
+    <ID>MagicNumber:AppActivitiesApi.kt$AppActivitiesApi$4</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$0xFF</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$24</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$250</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$4</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$600</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$60_000</ID>
+    <ID>MagicNumber:HelperSeal.kt$HelperSeal$0xFF</ID>
+    <ID>MagicNumber:LaunchNotification.kt$LaunchNotification$0x7FFFFFFF</ID>
+    <ID>MagicNumber:ScreenCreateApi.kt$ScreenCreateApi$100_000</ID>
+    <ID>MagicNumber:ScreenManager.kt$ScreenManager$10_000</ID>
+    <ID>MagicNumber:ScreenManager.kt$ScreenManager$20_000</ID>
+    <ID>MagicNumber:ScreenManager.kt$ScreenManager$8_000</ID>
+    <ID>MagicNumber:ScreenShell.kt$&lt;no name provided&gt;$500</ID>
+    <ID>MaxLineLength:AppActivitiesApi.kt$AppActivitiesApi$activity.enabled &amp;&amp; (tier &gt;= ScreenManager.TIER_ROOTED || activity.exported)</ID>
+    <ID>MaxLineLength:AppActivitiesApi.kt$AppActivitiesApi$return ApiOutcome.fail(BridgeErrorKind.INVALID_ARGS, "no package named $packageName")</ID>
+    <ID>MaxLineLength:AppLaunchApi.kt$AppLaunchApi$)</ID>
+    <ID>MaxLineLength:AppLaunchApi.kt$val intent = runCatching { context.packageManager.getLaunchIntentForPackage(packageName) }.getOrNull()</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$"CLASSPATH=$REMOTE_JAR app_process /system/bin $MAIN_CLASS --port $port --key-file $CONTAINER_KEY_FILE"</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$child.outputStream.write(("key=" + HelperSeal.hex(key) + "\n").toByteArray(Charsets.UTF_8))</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$client.connect(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 1_000)</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$for (line in text.lineSequence()) if (line.isNotBlank()) Log.i(TAG, "helper: $line")</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$if (cut &gt; 0) builder.environment()[entry.substring(0, cut)] = entry.substring(cut + 1)</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$responses.offer(JSONObject(String(plaintext, 1, plaintext.size - 1, Charsets.UTF_8)))</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$thread(isDaemon = true, name = "vyzorix-helper-reader") { readLoop(client.getInputStream()) }</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$val aLength = ((plaintext[p].toInt() and 0xFF) shl 8) or (plaintext[p + 1].toInt() and 0xFF)</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$val bLength = ((plaintext[p].toInt() and 0xFF) shl 8) or (plaintext[p + 1].toInt() and 0xFF)</ID>
+    <ID>MaxLineLength:HelperClient.kt$HelperClient$val out = output ?: throw ScreenException(ScreenErrors.SCREENS_UNAVAILABLE, "the helper is not connected")</ID>
+    <ID>MaxLineLength:HelperSeal.kt$HelperSeal$fun hex(bytes: ByteArray): String</ID>
+    <ID>MaxLineLength:LaunchNotification.kt$LaunchNotification$val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return</ID>
+    <ID>MaxLineLength:LauncherAppsApi.kt$LauncherAppsApi$)</ID>
+    <ID>MaxLineLength:LauncherAppsApi.kt$LauncherAppsApi$compareBy({ it.second.loadLabel(pm).toString().lowercase() }, { it.first.packageName })</ID>
+    <ID>MaxLineLength:LauncherAppsApi.kt$LauncherAppsApi$return ApiOutcome.fail(BridgeErrorKind.INVALID_ARGS, "filter must be all, user or system")</ID>
+    <ID>MaxLineLength:LauncherAppsApi.kt$LauncherAppsApi$val intent = runCatching { pm.getLaunchIntentForPackage(packageName) }.getOrNull() ?: return false</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$"key" -&gt; listOf("input", "-d", live.screen.displayId.toString(), "keyevent", keycode.toString())</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$"tap" -&gt; listOf("input", "-d", live.screen.displayId.toString(), "tap", px.toString(), py.toString())</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$"text" -&gt; listOf("input", "-d", live.screen.displayId.toString(), "text", text.replace(" ", "%s"))</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$"the screen helper could not start (tier 2 needs Wireless Debugging; tier 3 needs root)"</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$?:</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$else -&gt; throw ScreenException(ScreenErrors.INVALID_ARGS, "unknown input action '$action'")</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$errorSink(screenId, "stream_failed", "screenrecord exited with $code before producing frames")</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$if</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$output.contains("Permission Denial", ignoreCase = true) -&gt; ScreenErrors.PERMISSION_DENIED</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$output.contains("Unable to find", ignoreCase = true)</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$px.toString()</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$runCatching { shell.exec(listOf("settings", "delete", "global", "overlay_display_devices"), 8_000) }</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$runCatching { shell.exec(listOf("settings", "get", "global", "overlay_display_devices"), 8_000) }</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$runCatching { shell.exec(listOf("settings", "put", "global", "overlay_display_devices", previous), 8_000) }</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$throw ScreenException(ScreenErrors.DISPLAY_UNAVAILABLE, result.output.ifBlank { "could not set overlay displays" })</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$throw ScreenException(ScreenErrors.LAUNCH_FAILED, result.output.ifBlank { "input failed" })</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$throw ScreenException(ScreenErrors.NO_LAUNCHER_ACTIVITY, "$packageName has no launcher activity")</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$throw ScreenException(ScreenErrors.SCREEN_LIMIT, "this device is already showing $maxScreens screens")</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$throw ScreenException(ScreenErrors.TIER_REQUIRED, "launching from a headless agent needs tier 2 or higher")</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$throw ScreenException(ScreenErrors.TIER_REQUIRED, "virtual screens need tier 2 or higher")</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$throw ScreenException(classifyLaunchError(result.output), result.output.ifBlank { "launch failed" })</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$val</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager$val result = shell.exec(listOf("settings", "put", "global", "overlay_display_devices", spec), 10_000)</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManager.Companion$val overlay = line.contains("uniqueId \"overlay:") || line.contains("\"Overlay #")</ID>
+    <ID>MaxLineLength:ScreenManager.kt$ScreenManagerHolder$tierProvider = { if (rooted) ScreenManager.TIER_ROOTED else AdbShellProvisioner.tierHint(context) }</ID>
+    <ID>MaxLineLength:ScreenShell.kt$RootScreenShell$val output = runCatching { process.inputStream.readBytes().toString(Charsets.UTF_8) }.getOrDefault("")</ID>
+    <ID>MaxLineLength:ScreenShell.kt$internal fun shellCommand(command: List&lt;String&gt;): String</ID>
+    <ID>NestedBlockDepth:PtyReader.kt$PtyReader$private fun loop()</ID>
+    <ID>SwallowedException:AppActivitiesApi.kt$AppActivitiesApi$e: PackageManager.NameNotFoundException</ID>
+    <ID>ThrowsCount:ScreenManager.kt$ScreenManager$fun create( screenId: String, packageName: String, activity: String, width: Int, height: Int, dpi: Int, codec: String = CODEC_H264, ): Screen</ID>
+    <ID>UnusedPrivateProperty:ScreenManager.kt$ScreenManager$private val defaultDpi: Int = DEFAULT_DPI</ID>
+    <ID>UnusedPrivateProperty:ScreenManager.kt$ScreenManager$private val defaultHeight: Int = DEFAULT_HEIGHT</ID>
+    <ID>UnusedPrivateProperty:ScreenManager.kt$ScreenManager$private val defaultWidth: Int = DEFAULT_WIDTH</ID>
+  </CurrentIssues>
+</SmellBaseline>

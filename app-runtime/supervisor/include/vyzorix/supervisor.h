@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,27 @@ enum class ExitKind {
     Signaled,
     /** Not running: no pid record, or the recorded process is gone. */
     NotRunning,
+};
+
+/** One immutable app lifecycle or control event, for the console timeline. */
+struct AppEvent {
+    std::string id;
+    std::string type;
+    std::string actor;
+    std::string detail;
+    std::string exitKind;
+    std::int64_t atMs = 0;
+    std::int64_t nextStartMs = 0;
+    int pid = 0;
+    int exitCode = 0;
+};
+
+/** The last observed exit of an app, for the status read. */
+struct LastExit {
+    bool present = false;
+    std::string kind;
+    std::int64_t atMs = 0;
+    int code = 0;
 };
 
 /** A running app's process, as the manager tracks it. */
@@ -105,7 +127,7 @@ public:
      * A start clears the app's failure count, because an explicit start is a fresh
      * attempt, not a retry.
      */
-    bool Start(const std::string &name);
+    bool Start(const std::string &name, bool explicitStart = false);
 
     /** Stops `name`: SIGTERM, then SIGKILL if it does not go. Idempotent. */
     bool Stop(const std::string &name);
@@ -194,6 +216,18 @@ public:
         return registry_.ToJson();
     }
 
+    /** The runtime snapshot: state, start age, restarts, last exit, exposure. */
+    std::string StatusJson();
+
+    /** One app's event timeline, newest first, capped and cursor-aware. */
+    std::string EventsJson(const std::string &name, int limit, const std::string &before);
+
+    /** The app's plain env and its secret names, never secret values. */
+    std::string EnvJson(const std::string &name);
+
+    /** Replaces an app's plain env and persists the registry. */
+    bool SetEnv(const std::string &name, const std::map<std::string, std::string> &env);
+
     /** Writes the registry. Called after any change to a pid record. */
     void Persist() const;
 
@@ -255,6 +289,29 @@ private:
 
     /** Apps waiting out a backoff, keyed by name: the time the next start may run. */
     std::map<std::string, std::int64_t> backoffUntil_;
+
+    /** The last observed exit per app, for the status read. */
+    std::map<std::string, LastExit> lastExit_;
+
+    /** Restarts since the last explicit start, per app. */
+    std::map<std::string, int> restarts_;
+
+    /** Bounded in-memory event timeline per app. */
+    std::map<std::string, std::deque<AppEvent>> events_;
+
+    /** Monotonic sequence used to keep event ids unique across a restart. */
+    std::uint64_t eventSeq_ = 0;
+
+    /** Appends one event to the ring and the JSONL store. */
+    void RecordEvent(const std::string &name, const std::string &type, const std::string &actor,
+                     const std::string &detail, int pid = 0, const std::string &exitKind = "",
+                     int exitCode = 0, std::int64_t nextStartMs = 0);
+
+    /** Loads the persisted timeline at construction. */
+    void LoadEvents();
+
+    /** The per-app event file. */
+    std::string EventsPathFor(const std::string &name) const;
 };
 
 /** The backoff schedule, exposed so the test and the doc agree on it. */

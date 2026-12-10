@@ -13,7 +13,9 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include "vyzorix/app_log_rotation.h"
 #include "vyzorix/frame_channel.h"
+#include "vyzorix/fs.h"
 #include "vyzorix/vyzorix_json.h"
 
 namespace vsup {
@@ -128,12 +130,23 @@ std::string HandleRequest(Manager *manager, const std::string &request_json) {
     }
 
     try {
+        if (op.rfind("fs.", 0) == 0) {
+            std::string fsReply;
+            vfs::Handle(op, request, &fsReply);
+
+            return fsReply;
+        }
+
         if (op == op::kPing) {
             return ReplyOk("\"pong\"");
         }
 
         if (op == op::kList) {
             return ReplyOk(manager->RegistryJson());
+        }
+
+        if (op == op::kStatus) {
+            return ReplyOk(manager->StatusJson());
         }
 
         // Every op below acts on a named app, so the name is required first — one
@@ -159,10 +172,64 @@ std::string HandleRequest(Manager *manager, const std::string &request_json) {
 
         if (op == op::kLogs) {
             const std::string path = manager->LogPathFor(name);
-            return ReplyOk(QuoteJson(TailOf(path, kLogTailBytes)));
+            std::string text = TailOf(path, kLogTailBytes);
+            bool truncated = vlog::LogSize(path) > kLogTailBytes;
+
+            const vjson::Value *linesValue = request.Find("lines");
+            int lines = linesValue != nullptr && linesValue->type == vjson::Value::Type::Number
+                            ? static_cast<int>(linesValue->number)
+                            : 0;
+            if (lines > 0) {
+                // Keep the last `lines` lines. The text already ends at the file's
+                // tail, so this is a second, smaller cap.
+                std::size_t end = text.size();
+                int seen = 0;
+                while (end > 0 && seen < lines) {
+                    end = text.rfind('\n', end == text.size() ? text.size() : end - 1);
+                    if (end == std::string::npos) {
+                        end = 0;
+                        break;
+                    }
+                    seen++;
+                }
+                if (seen >= lines && end > 0) {
+                    text = text.substr(end + 1);
+                    truncated = true;
+                }
+            }
+
+            const vjson::Value *jsonValue = request.Find("json");
+            const bool asJson = jsonValue != nullptr &&
+                                jsonValue->type == vjson::Value::Type::Bool && jsonValue->boolean;
+            if (asJson) {
+                return ReplyOk("{\"app\":\"" + vjson::Escape(name) + "\",\"lines\":" +
+                               std::to_string(lines) + ",\"truncated\":" +
+                               (truncated ? "true" : "false") +
+                               ",\"redacted\":false,\"redactions\":0,\"output\":\"" +
+                               vjson::Escape(text) + "\"}");
+            }
+
+            return ReplyOk(QuoteJson(text));
+        }
+
+        if (op == op::kEvents) {
+            const vjson::Value *limitValue = request.Find("limit");
+            const int limit = limitValue != nullptr && limitValue->type == vjson::Value::Type::Number
+                                  ? static_cast<int>(limitValue->number)
+                                  : 50;
+            const std::string before = StringArg(request, "before");
+
+            return ReplyOk(manager->EventsJson(name, limit, before));
         }
 
         if (op == op::kEnv) {
+            const vjson::Value *jsonValue = request.Find("json");
+            const bool asJson = jsonValue != nullptr &&
+                                jsonValue->type == vjson::Value::Type::Bool && jsonValue->boolean;
+            if (asJson) {
+                return ReplyOk(manager->EnvJson(name));
+            }
+
             const vapps::App *app = manager->registry().Find(name);
             if (app == nullptr) {
                 return ReplyError("no app named " + name);
@@ -180,6 +247,32 @@ std::string HandleRequest(Manager *manager, const std::string &request_json) {
             json += "}";
 
             return ReplyOk(json);
+        }
+
+        if (op == op::kSetEnv) {
+            const vjson::Value *env = request.Find("env");
+            std::map<std::string, std::string> values;
+            if (env != nullptr && env->type == vjson::Value::Type::Object) {
+                for (const auto &entry : env->object) {
+                    if (entry.second.IsString()) {
+                        values[entry.first] = entry.second.string;
+                    }
+                }
+            }
+
+            if (!manager->SetEnv(name, values)) {
+                return ReplyError("no app named " + name);
+            }
+
+            const vjson::Value *restart = request.Find("restart");
+            const bool doRestart = restart != nullptr &&
+                                   restart->type == vjson::Value::Type::Bool && restart->boolean;
+            if (doRestart) {
+                manager->Restart(name);
+            }
+
+            return ReplyOk("{\"app\":\"" + vjson::Escape(name) + "\",\"restarted\":" +
+                           (doRestart ? "true" : "false") + "}");
         }
 
         if (op == op::kCreate) {

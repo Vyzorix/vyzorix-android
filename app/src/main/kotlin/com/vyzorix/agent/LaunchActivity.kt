@@ -36,6 +36,15 @@ class LaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // A stopgap host can be selected without rebuilding: the launcher accepts
+        // `--es cloud_url <url>` and persists it for CloudRuntimeConfig. The server
+        // stays authenticated by the pinned key, so this cannot change trust.
+        intent?.getStringExtra(EXTRA_CLOUD_URL)?.let { override ->
+            if (!CloudRuntimeConfig.setBaseUrl(this, override)) {
+                Log.w(TAG, "ignored an invalid cloud_url override")
+            }
+        }
+
         val missing = missingRuntimePermissions()
         if (missing.isNotEmpty()) {
             // Stay for the dialog; onRequestPermissionsResult continues the hop.
@@ -132,5 +141,6 @@ class LaunchActivity : Activity() {
     private companion object {
         const val TAG = "LaunchActivity"
         const val RUNTIME_REQUEST_CODE = 1
+        const val EXTRA_CLOUD_URL = "cloud_url"
     }
 }

@@ -20,7 +20,7 @@
 #   jdk              JDK 21 (AGP 8.3.2 accepts 17-21; trixie ships 21)
 #   android-sdk      cmdline-tools, platform-34, build-tools 34.0.0, NDK 26.3.11579264,
 #                    CMake 3.22.1, platform-tools  -> builds :android-core, :app
-#   emulator         emulator + system-images;android-28;default;x86_64 + the `x86test`
+#   emulator         emulator + system-images;android-33;google_apis;x86_64 + the `x86test`
 #                    AVD  -> runs the instrumented suite (no KVM: x86_64, -accel off)
 #   rootfs           the Debian userspace tarballs, fetched from the public release
 #                    (the APK bundles one ABI's rootfs; the others are fetched)
@@ -149,15 +149,15 @@ fi
 
 # --------------------------------------------------------------- Emulator + AVD
 if ! skipped emulator; then
-  log "emulator + android-28 x86_64 system image"
+  log "emulator + android-33 google_apis x86_64 system image"
   yes | sdkmanager --sdk_root="$SDK" --install \
-    "emulator" "system-images;android-28;default;x86_64"
+    "emulator" "system-images;android-33;google_apis;x86_64"
 
   if [[ ! -d "$AVD_HOME/x86test.avd" ]]; then
     log "creating AVD x86test"
     # `no` declines the custom hardware profile.
     echo "no" | avdmanager create avd -n x86test \
-      -k "system-images;android-28;default;x86_64" -d pixel --force
+      -k "system-images;android-33;google_apis;x86_64" -d pixel --force
   fi
 fi
 

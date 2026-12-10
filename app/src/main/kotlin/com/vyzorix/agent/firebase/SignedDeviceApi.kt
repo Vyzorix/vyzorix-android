@@ -2,7 +2,7 @@ package com.vyzorix.agent.firebase
 
 import android.content.Context
 import android.util.Log
-import com.vyzorix.agent.BuildConfig
+import com.vyzorix.agent.CloudRuntimeConfig
 import com.vyzorix.connector.cloud.DeviceRequestSigner
 import com.vyzorix.connector.identity.KeystoreDeviceIdentity
 import java.io.File
@@ -47,7 +47,7 @@ object AppIdentity {
 class SignedDeviceApi(
     private val context: Context,
 ) {
-    private val baseUrl = BuildConfig.CLOUD_BASE_URL.trimEnd('/')
+    private val baseUrl = CloudRuntimeConfig.baseUrl(context)
 
     private val http by lazy { OkHttpClient.Builder().build() }
 

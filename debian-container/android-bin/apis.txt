@@ -20,6 +20,9 @@ accessibility
 adb_shell
 adb_shell_set
 airplane_mode
+app_activities
+app_launch
+app_launch_display
 app_ops
 app_storage
 audio_state
@@ -57,6 +60,7 @@ input_devices
 input_method
 installed_apps
 kernel_info
+launcher_apps
 load_average
 locale_info
 location
@@ -75,6 +79,10 @@ power_save
 process_list
 proxy_state
 rotation_state
+screen_create
+screen_destroy
+screen_input
+screen_list
 screen_state
 screen_timeout
 security_patch

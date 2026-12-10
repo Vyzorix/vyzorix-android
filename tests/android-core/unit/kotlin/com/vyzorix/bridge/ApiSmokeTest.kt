@@ -3,7 +3,12 @@ package com.vyzorix.bridge
 import android.content.Context
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
+import com.vyzorix.bridge.apis.AppLaunchDisplayApi
 import com.vyzorix.bridge.apis.BluetoothControlApi
+import com.vyzorix.bridge.apis.ScreenCreateApi
+import com.vyzorix.bridge.apis.ScreenDestroyApi
+import com.vyzorix.bridge.apis.ScreenInputApi
+import com.vyzorix.bridge.apis.ScreenListApi
 import com.vyzorix.bridge.apis.SmsReceivedApi
 import com.vyzorix.bridge.apis.UsbAttachApi
 import com.vyzorix.bridge.apis.UsbBulkApi
@@ -96,6 +101,37 @@ class ApiSmokeTest {
             .register(SmsReceivedApi.NAME, SmsReceivedApi())
             // bluetooth_control is service-registered too: it owns a discovery receiver.
             .register(BluetoothControlApi.NAME, BluetoothControlApi())
+            .register(
+                AppLaunchDisplayApi.NAME,
+                AppLaunchDisplayApi(
+                    com.vyzorix.screens.ScreenManagerHolder
+                        .forContext(context),
+                ),
+            ).register(
+                ScreenListApi.NAME,
+                ScreenListApi(
+                    com.vyzorix.screens.ScreenManagerHolder
+                        .forContext(context),
+                ),
+            ).register(
+                ScreenCreateApi.NAME,
+                ScreenCreateApi(
+                    com.vyzorix.screens.ScreenManagerHolder
+                        .forContext(context),
+                ),
+            ).register(
+                ScreenDestroyApi.NAME,
+                ScreenDestroyApi(
+                    com.vyzorix.screens.ScreenManagerHolder
+                        .forContext(context),
+                ),
+            ).register(
+                ScreenInputApi.NAME,
+                ScreenInputApi(
+                    com.vyzorix.screens.ScreenManagerHolder
+                        .forContext(context),
+                ),
+            )
     }
 
     /** A USB host with nothing attached, so the handlers answer without hardware. */

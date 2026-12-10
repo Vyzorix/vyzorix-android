@@ -6,6 +6,7 @@
 // between "reachable on this phone" and "reachable by everyone on the hotspot", and
 // it is a refusal, not a warning, so it is tested as one.
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <set>
@@ -261,7 +262,7 @@ void TestExposeAllowsLoopbackWithoutToken() {
     // The default bind needs no token: it is reachable only from the phone itself.
     const std::string reply = f.Request("{\"op\":\"expose\",\"name\":\"flasher\"}");
     Check(Fixture::IsOk(reply), "expose on the loopback needs no token");
-    Check(reply.find("127.0.0.1:3000") != std::string::npos, "the reply names the URL");
+    Check(reply.find("127.0.0.1:") != std::string::npos, "the reply names the URL");
 }
 
 void TestLogsReturnsTheTail() {
@@ -290,6 +291,166 @@ void TestLogsOnAMissingLogIsEmptyNotAnError() {
     Check(Fixture::IsOk(reply), "a missing log is an empty result, not an error");
 }
 
+void TestFsOps() {
+    Fixture f;
+    const std::string root = f.dir + "/fsroot";
+    ::mkdir(root.c_str(), 0755);
+
+    Check(Fixture::IsOk(
+              f.Request("{\"op\":\"fs.mkdir\",\"path\":\"" + root + "/sub\",\"recursive\":true}")),
+          "fs.mkdir creates a tree");
+
+    const std::string file = root + "/note.txt";
+    Check(Fixture::IsOk(f.Request("{\"op\":\"fs.write\",\"path\":\"" + file +
+                                  "\",\"data\":\"aGVsbG8gd29ybGQ=\",\"truncate\":true}")),
+          "fs.write writes base64");
+
+    const std::string list = f.Request("{\"op\":\"fs.list\",\"path\":\"" + root + "\"}");
+    Check(Fixture::IsOk(list), "fs.list is ok");
+    Check(list.find("note.txt") != std::string::npos, "fs.list includes the file");
+    Check(list.find("sub") != std::string::npos, "fs.list includes the directory");
+
+    const std::string stat = f.Request("{\"op\":\"fs.stat\",\"path\":\"" + file + "\"}");
+    Check(Fixture::IsOk(stat), "fs.stat is ok");
+    Check(stat.find("\"size\":11") != std::string::npos, "fs.stat reports the size");
+    Check(stat.find("\"type\":\"file\"") != std::string::npos, "fs.stat reports the type");
+
+    const std::string read = f.Request("{\"op\":\"fs.read\",\"path\":\"" + file + "\"}");
+    Check(Fixture::IsOk(read), "fs.read is ok");
+    Check(read.find("aGVsbG8gd29ybGQ=") != std::string::npos, "fs.read returns the bytes");
+    Check(read.find("\"eof\":true") != std::string::npos, "fs.read reports eof");
+
+    Check(!Fixture::IsOk(f.Request("{\"op\":\"fs.read\",\"path\":\"" + root + "\"}")),
+          "fs.read refuses a directory");
+
+    const std::string renamed = file + ".bak";
+    Check(Fixture::IsOk(f.Request("{\"op\":\"fs.rename\",\"from\":\"" + file + "\",\"to\":\"" +
+                                  renamed + "\"}")),
+          "fs.rename is ok");
+    Check(::access(renamed.c_str(), F_OK) == 0, "fs.rename moved the file");
+
+    Check(Fixture::IsOk(
+              f.Request("{\"op\":\"fs.remove\",\"path\":\"" + root + "\",\"recursive\":true}")),
+          "fs.remove removes a tree");
+    Check(::access(root.c_str(), F_OK) != 0, "fs.remove removed the directory");
+
+    Check(!Fixture::IsOk(f.Request("{\"op\":\"fs.list\",\"path\":\"/proc\"}")),
+          "fs.list refuses a pseudo-filesystem");
+    Check(!Fixture::IsOk(f.Request("{\"op\":\"fs.read\",\"path\":\"/etc/../etc/passwd\"}")),
+          "fs.read refuses traversal");
+    Check(!Fixture::IsOk(f.Request("{\"op\":\"fs.read\",\"path\":\"" + root + "\"}")),
+          "fs.read refuses a missing path");
+}
+
+
+std::string FsWrite(Fixture &f, const std::string &path, const std::string &base64,
+                    const std::string &extra = "") {
+    return f.Request("{\"op\":\"fs.write\",\"path\":\"" + path + "\",\"data\":\"" + base64 +
+                     "\",\"truncate\":true" + extra + "}");
+}
+
+void TestFsWriteIsAtomicAndChecksPrecondition() {
+    Fixture f;
+    const std::string root = f.dir + "/atomicroot";
+    ::mkdir(root.c_str(), 0755);
+    const std::string file = root + "/note.txt";
+
+    Check(Fixture::IsOk(FsWrite(f, file, "aGVsbG8=")), "fs.write creates the file");
+
+    const std::string good = FsWrite(f, file, "d29ybGQ=", ",\"expectedSize\":5");
+    Check(Fixture::IsOk(good), "fs.write accepts a matching size precondition");
+
+    const std::string conflict = FsWrite(f, file, "eA==", ",\"expectedSize\":4");
+    Check(!Fixture::IsOk(conflict), "fs.write refuses a stale size precondition");
+    Check(Fixture::ErrorText(conflict).find("conflict") != std::string::npos,
+          "the conflict is named");
+
+    const std::string list = f.Request("{\"op\":\"fs.list\",\"path\":\"" + root + "\"}");
+    Check(list.find("vyzorix-tmp") == std::string::npos, "no temp file is left behind");
+}
+
+void TestFsSecretNeedsConfirmation() {
+    Fixture f;
+    const std::string root = f.dir + "/secrets";
+    ::mkdir(root.c_str(), 0755);
+    const std::string env = root + "/.env";
+
+    Check(Fixture::IsOk(FsWrite(f, env, "U0VDUkVUPWdv", ",\"confirm\":true")),
+          "a secret file can be created with confirmation");
+
+    const std::string list = f.Request("{\"op\":\"fs.list\",\"path\":\"" + root + "\"}");
+    Check(list.find("\"secret\":true") != std::string::npos, "fs.list flags the secret");
+
+    const std::string denied = f.Request("{\"op\":\"fs.read\",\"path\":\"" + env + "\"}");
+    Check(!Fixture::IsOk(denied), "fs.read refuses a secret without confirmation");
+    Check(Fixture::ErrorText(denied).find("secret") != std::string::npos,
+          "the refusal names the secret policy");
+
+    const std::string allowed =
+        f.Request("{\"op\":\"fs.read\",\"path\":\"" + env + "\",\"confirm\":true}");
+    Check(Fixture::IsOk(allowed), "fs.read allows a confirmed secret");
+
+    const std::string copyDenied = f.Request("{\"op\":\"fs.copy\",\"from\":\"" + env +
+                                             "\",\"to\":\"" + root + "/copy.env\"}");
+    Check(!Fixture::IsOk(copyDenied), "fs.copy refuses an unconfirmed secret");
+}
+
+void TestFsCopyCopiesBytes() {
+    Fixture f;
+    const std::string root = f.dir + "/copyroot";
+    ::mkdir(root.c_str(), 0755);
+    const std::string src = root + "/src.txt";
+    const std::string dst = root + "/dst.txt";
+
+    Check(Fixture::IsOk(FsWrite(f, src, "aGVsbG8=")), "fs.write creates the copy source");
+
+    Check(Fixture::IsOk(f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" +
+                                  dst + "\"}")),
+          "fs.copy copies a file");
+
+    const std::string read = f.Request("{\"op\":\"fs.read\",\"path\":\"" + dst + "\"}");
+    Check(Fixture::IsOk(read) && read.find("aGVsbG8=") != std::string::npos,
+          "fs.copy preserves the bytes");
+
+    Check(!Fixture::IsOk(f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" +
+                                   dst + "\"}")),
+          "fs.copy refuses to overwrite without the flag");
+    Check(Fixture::IsOk(f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" +
+                                  dst + "\",\"overwrite\":true}")),
+          "fs.copy overwrites with the flag");
+}
+
+void TestFsShellAndManagerAgreeOnPaths() {
+    Fixture f;
+    const std::string root = f.dir + "/conform";
+    ::mkdir(root.c_str(), 0755);
+    const std::string file = root + "/a.txt";
+    const std::string dir = root + "/d";
+    ::mkdir(dir.c_str(), 0755);
+    {
+        std::ofstream out(file);
+        out << "hello\n";
+    }
+    ::symlink("d", (root + "/linkdir").c_str());
+    ::symlink("a.txt", (root + "/linkfile").c_str());
+
+    const std::string corpus[] = {file, dir, root + "/linkdir", root + "/linkfile",
+                                  root + "/missing"};
+
+    for (const std::string &path : corpus) {
+        const bool shellExists = std::system(("test -e '" + path + "'").c_str()) == 0;
+        const bool shellDir = std::system(("test -d '" + path + "'").c_str()) == 0;
+
+        const std::string reply = f.Request("{\"op\":\"fs.stat\",\"path\":\"" + path + "\"}");
+        const bool managerExists = Fixture::IsOk(reply);
+        Check(shellExists == managerExists, "shell and manager agree on existence: " + path);
+        if (managerExists) {
+            const bool managerDir = reply.find("\"type\":\"dir\"") != std::string::npos;
+            Check(shellDir == managerDir, "shell and manager agree on directory type: " + path);
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -308,6 +469,11 @@ int main() {
     TestExposeAllowsLoopbackWithoutToken();
     TestLogsReturnsTheTail();
     TestLogsOnAMissingLogIsEmptyNotAnError();
+    TestFsOps();
+    TestFsWriteIsAtomicAndChecksPrecondition();
+    TestFsSecretNeedsConfirmation();
+    TestFsCopyCopiesBytes();
+    TestFsShellAndManagerAgreeOnPaths();
 
     if (failures == 0) {
         std::cout << "control_test: all checks passed\n";

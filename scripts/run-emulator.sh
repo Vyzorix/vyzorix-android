@@ -174,6 +174,15 @@ else
          -feature -Wifi -feature -VirtioWifi
          -qemu -netdev user,id=vnet0 -device virtio-net-pci,netdev=vnet0)
 
+  # The CPU model decides which instructions the guest may execute. The emulator's
+  # default (qemu64) has no AVX, so a statically linked binary whose libc contains
+  # AVX/AVX2 paths dies with SIGILL. EMULATOR_CPU=max exposes the full TCG feature
+  # set, which is what a real x86-64 device would have.
+  if [[ -n "${EMULATOR_CPU:-}" ]]; then
+    FLAGS+=(-cpu "$EMULATOR_CPU")
+    echo "cpu: $EMULATOR_CPU"
+  fi
+
   # Emulated USB devices, for exercising the USB pillar without hardware.
   #
   # QEMU can put real USB devices on the guest's bus: `usb-serial` is an FTDI

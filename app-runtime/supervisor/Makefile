@@ -21,7 +21,7 @@ BUILD := build
 LIB := ../../native/lib
 INC := -Iinclude -I$(LIB)/include
 
-SRC := src/main.cpp src/manager.cpp src/host_system.cpp src/control.cpp
+SRC := src/main.cpp src/manager.cpp src/host_system.cpp src/control.cpp src/fs.cpp
 LIB_SRC := $(LIB)/src/vyzorix_json.cpp $(LIB)/src/frame_channel.cpp $(LIB)/src/app_registry.cpp \
            $(LIB)/src/app_log_rotation.cpp $(LIB)/src/app_dir_watcher.cpp \
            $(LIB)/src/app_http_proxy.cpp $(LIB)/src/app_meta_store.cpp
@@ -41,7 +41,7 @@ check: | $(BUILD)
 		src/manager.cpp $(LIB_SRC) test/manager_test.cpp
 	$(BUILD)/manager_test
 	$(CXX) $(CXXFLAGS) $(INC) $(LDFLAGS) -o $(BUILD)/control_test \
-		src/control.cpp src/manager.cpp $(LIB_SRC) test/control_test.cpp
+		src/control.cpp src/fs.cpp src/manager.cpp $(LIB_SRC) test/control_test.cpp
 	$(BUILD)/control_test
 
 $(BUILD):

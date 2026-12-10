@@ -137,3 +137,13 @@ usb_bulk                 usb bulk
 usb_interrupt            usb intr
 usb_descriptors          usb desc
 usb_control_transfer     usb ctl
+
+# --- Launcher and virtual screens ---
+launcher_apps            apps launcher
+app_activities           apps activities
+app_launch               apps open
+app_launch_display       apps open-screen
+screen_list              screen list
+screen_create            screen create
+screen_destroy           screen destroy
+screen_input             screen input

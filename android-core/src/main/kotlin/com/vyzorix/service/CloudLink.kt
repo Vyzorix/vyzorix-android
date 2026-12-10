@@ -46,6 +46,23 @@ interface CloudLink {
 
     /** The device id once enrolled, or empty. Used for logging. */
     fun deviceId(): String = ""
+
+    /**
+     * Continues a failed or paused asset install, reusing the bytes already on disk.
+     *
+     * The notification's Resume button reaches the runner through the service; the
+     * runner itself lives in the connector, which is why this is on the link rather
+     * than on the notification. Returns false when there is nothing to resume.
+     */
+    fun resumeAssetInstall(): Boolean = false
+
+    /**
+     * Asks a running asset install to stop at its next checkpoint.
+     *
+     * The staged bytes are kept, so [resumeAssetInstall] continues rather than
+     * restarts. A no-op when no install is running.
+     */
+    fun pauseAssetInstall() {}
 }
 
 /**
@@ -62,9 +79,32 @@ object CloudLinkProvider {
     @Volatile
     private var link: CloudLink? = null
 
+    @Volatile
+    private var factory: (() -> CloudLink?)? = null
+
     fun install(link: CloudLink?) {
         this.link = link
     }
 
+    /**
+     * Installs a lazy factory. The connection is expensive to build (OkHttp,
+     * Firebase, the signed client), so the application only records how to build it;
+     * the service calls [getOrCreate] after it has reached startForeground().
+     */
+    fun installFactory(create: () -> CloudLink?) {
+        factory = create
+    }
+
     fun get(): CloudLink? = link
+
+    /** Returns the installed link, creating it once on first use. */
+    fun getOrCreate(): CloudLink? {
+        link?.let { return it }
+        synchronized(this) {
+            link?.let { return it }
+            val created = factory?.invoke()
+            link = created
+            return created
+        }
+    }
 }

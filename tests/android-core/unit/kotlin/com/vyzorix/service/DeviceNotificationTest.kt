@@ -126,6 +126,59 @@ class DeviceNotificationTest {
     }
 
     @Test
+    fun `cloud unreachable says it will stay offline and names the reason`() {
+        DeviceNotification(context).cloudUnreachable("Unable to resolve host api.vyzorix.com")
+
+        val posted = shadowOf(manager()).getNotification(DeviceNotification.NOTIFICATION_ID)
+        val text = posted.extras.getString(Notification.EXTRA_TEXT)
+
+        assertTrue("it must say it stays offline; got: $text", text!!.contains("stay offline"))
+        assertTrue(
+            "it must show why; got: $text",
+            text.contains("Unable to resolve host api.vyzorix.com"),
+        )
+    }
+
+    @Test
+    fun `a failed asset install offers Resume and keeps the reason`() {
+        AssetInstallNotification(context).show(
+            kind = "rootfs-core",
+            name = "debian-core-arm64.tar.gz",
+            stage = AssetInstallStage.FAILED,
+            percent = 37,
+            detail = "network went away",
+        )
+
+        val posted =
+            shadowOf(manager()).getNotification(AssetInstallNotification.NOTIFICATION_ID)
+        assertNotNull("the asset notification must post", posted)
+        val text = posted.extras.getString(Notification.EXTRA_TEXT)
+        assertTrue("it must keep the reason; got: $text", text!!.contains("network went away"))
+        val titles = posted.actions.orEmpty().map { it.title.toString() }
+        assertTrue("a failed install must offer Resume; got: $titles", titles.contains("Resume"))
+    }
+
+    @Test
+    fun `a downloading asset install shows a determinate bar`() {
+        AssetInstallNotification(context).show(
+            kind = "adb",
+            name = "adb-arm64.tar.gz",
+            stage = AssetInstallStage.DOWNLOADING,
+            percent = 42,
+            detail = "",
+        )
+
+        val posted =
+            shadowOf(manager()).getNotification(AssetInstallNotification.NOTIFICATION_ID)
+        assertEquals(
+            "the bar must be determinate at the real percent",
+            42,
+            posted.extras.getInt("android.progress"),
+        )
+        assertEquals(false, posted.extras.getBoolean("android.progressIndeterminate"))
+    }
+
+    @Test
     fun `an unnamed offline device does not invent a name`() {
         DeviceNotification(context).running(name = "", networkUp = false)
 

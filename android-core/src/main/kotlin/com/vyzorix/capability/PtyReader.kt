@@ -1,6 +1,7 @@
 package com.vyzorix.capability
 
 import android.util.Log
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.Condition
@@ -25,11 +26,38 @@ class PtyReader(
     private val onOutput: (ByteArray) -> Unit,
     private val onExit: (exitCode: Int) -> Unit = {},
 ) {
+    /** One consumer of the session's output and exit. */
+    private data class Consumer(
+        val onOutput: (ByteArray) -> Unit,
+        val onExit: (Int) -> Unit,
+    )
+
+    private val consumers = CopyOnWriteArrayList<Consumer>()
     private val credit = AtomicInteger(initialCreditBytes)
     private val running = AtomicBoolean(false)
     private val stopped = ReentrantLock()
     private val stoppedSignal: Condition = stopped.newCondition()
     private var finished = false
+
+    init {
+        consumers += Consumer(onOutput, onExit)
+    }
+
+    /**
+     * Adds a second consumer. Used when a local transport attaches to a shell a
+     * cloud socket already opened, so both receive the same output.
+     *
+     * Returns a remover; the caller must invoke it when its transport closes.
+     */
+    fun addConsumer(
+        onOutput: (ByteArray) -> Unit,
+        onExit: (Int) -> Unit,
+    ): () -> Unit {
+        val consumer = Consumer(onOutput, onExit)
+        consumers += consumer
+
+        return { consumers -= consumer }
+    }
 
     /** Starts the reader. Idempotent. */
     fun start() {
@@ -91,7 +119,13 @@ class PtyReader(
                         when (val value = outcome.value) {
                             is PtyReadOutcome.Data -> {
                                 credit.addAndGet(-value.bytes.size)
-                                onOutput(value.bytes)
+                                for (consumer in consumers) {
+                                    try {
+                                        consumer.onOutput(value.bytes)
+                                    } catch (t: Throwable) {
+                                        Log.w(TAG, "session ${session.id} output consumer threw", t)
+                                    }
+                                }
                             }
                             PtyReadOutcome.Timeout -> Unit
                             PtyReadOutcome.Eof -> return
@@ -155,10 +189,12 @@ class PtyReader(
 
     /** Runs the exit callback, isolating it so a throwing consumer cannot leak the fd path. */
     private fun notifyExit(exitCode: Int) {
-        try {
-            onExit(exitCode)
-        } catch (t: Throwable) {
-            Log.w(TAG, "session ${session.id} exit callback threw", t)
+        for (consumer in consumers) {
+            try {
+                consumer.onExit(exitCode)
+            } catch (t: Throwable) {
+                Log.w(TAG, "session ${session.id} exit callback threw", t)
+            }
         }
     }
 

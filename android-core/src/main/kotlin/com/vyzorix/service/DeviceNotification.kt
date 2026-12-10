@@ -55,22 +55,16 @@ class DeviceNotification(
         // Offer the admin grant only while it is not held: the action opens the
         // system's "Activate device admin app?" screen, which is the only way to grant
         // it, and it is noise once granted.
-        if (!isDeviceAdmin()) {
+        val policy = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+        val isAdmin =
+            policy?.isAdminActive(
+                ComponentName(context.packageName, VyzorixDeviceAdminReceiver::class.java.name),
+            ) ?: false
+        if (!isAdmin) {
             builder.addAction(adminAction())
         }
 
         post(builder.build())
-    }
-
-    /** True when this app is already a device administrator. */
-    private fun isDeviceAdmin(): Boolean {
-        val policy =
-            context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
-                ?: return false
-
-        return policy.isAdminActive(
-            ComponentName(context.packageName, VyzorixDeviceAdminReceiver::class.java.name),
-        )
     }
 
     /**
@@ -115,6 +109,34 @@ class DeviceNotification(
             .setContentText("Starting…")
             .setBigText("Starting…")
             .build()
+
+    /**
+     * The agent could not reach the cloud after starting.
+     *
+     * This replaces the "Starting…" state, which otherwise sat forever when the device
+     * was offline or the server was down: enroll is retried with backoff, so a failed
+     * first attempt used to look like a permanent hang. It says what is happening
+     * ("staying offline") and why ([reason]), while the retry loop keeps trying in the
+     * background — the next successful enroll replaces this with the pairing code or
+     * the running state.
+     *
+     * It uses the status notification id, so it is the same one notification the user
+     * already sees, moved on rather than stacked.
+     */
+    fun cloudUnreachable(reason: String) {
+        val detail = reason.ifBlank { "no reason reported" }
+        val text = "Cloud unreachable — will stay offline. $detail"
+
+        post(
+            base()
+                .setContentTitle("Vyzorix — offline")
+                .setContentText(text)
+                .setBigText(
+                    "Cloud unreachable — the device will stay offline and keep retrying " +
+                        "in the background.\n\n$detail",
+                ).build(),
+        )
+    }
 
     /** Running and unclaimed; show the pairing code. */
     fun waiting(code: String) {
