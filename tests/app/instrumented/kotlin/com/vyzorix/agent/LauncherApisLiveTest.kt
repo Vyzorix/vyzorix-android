@@ -47,7 +47,7 @@ class LauncherApisLiveTest {
         }
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun launcherAppsListsTheSettingsPackage() {
         val outcome = call(LauncherAppsApi.NAME, mapOf("limit" to "500"))
         assertTrue(outcome.error?.detail ?: "", outcome.isOk)
@@ -68,7 +68,7 @@ class LauncherApisLiveTest {
         )
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun appActivitiesListsSettingsActivities() {
         val outcome = call(AppActivitiesApi.NAME, mapOf("package" to "com.android.settings"))
         assertTrue(outcome.error?.detail ?: "", outcome.isOk)
@@ -77,7 +77,7 @@ class LauncherApisLiveTest {
         assertTrue("settings must expose activities", json.getInt("count") > 0)
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun appLaunchOnHeadlessDeviceIsPendingUser() {
         val outcome = call(AppLaunchApi.NAME, mapOf("package" to "com.android.settings"))
         assertTrue(outcome.error?.detail ?: "", outcome.isOk)

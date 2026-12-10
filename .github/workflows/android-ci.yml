@@ -156,6 +156,9 @@ jobs:
   emulator:
     name: emulator — Google APIs (GMS) image + instrumented tests
     runs-on: ubuntu-latest
+    # An instrumented run that blocks used to sit on the runner for the default six
+    # hours. Thirty minutes is enough for the suite and fails visibly instead.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -195,6 +198,9 @@ jobs:
 
       - name: Boot the emulator and run instrumented tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Authenticated reads of the public assets repo; the anonymous limit is 60/h.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           api-level: 33
           target: google_apis
@@ -212,6 +218,22 @@ jobs:
             if ! adb shell pm list packages | grep -q 'com.google.android.gms'; then echo "GMS is missing from this system image"; exit 1; fi
             echo "Play services present"
 
+            # Smoke-test the published agent: take the highest app-v* release from the
+            # public assets repo, install it, launch it, and require the process to be
+            # alive. The debug build below then replaces it for the instrumented suite,
+            # so a release signed with a different key cannot block the install.
+            # The runner executes each line in its own shell, so the tag and the URL
+            # are resolved and fetched in one pipeline: a variable set on one line is
+            # gone on the next.
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/VinnsEdesigner/gz-_ASSETS/releases?per_page=100" | jq -r '[.[] | select(.tag_name | startswith("app-v"))] | sort_by(.tag_name | ltrimstr("app-v") | split(".") | map(tonumber)) | last | .assets[] | select(.name | endswith(".apk")) | .browser_download_url' | xargs -I{} curl -fsSL -o "$RUNNER_TEMP/latest-agent.apk" "{}"
+            test -s "$RUNNER_TEMP/latest-agent.apk" && echo "downloaded the latest published agent"
+            adb install -r -t "$RUNNER_TEMP/latest-agent.apk"
+            adb shell pm grant com.vyzorix.agent android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+            adb shell monkey -p com.vyzorix.agent -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+            sleep 8
+            test -n "$(adb shell pidof com.vyzorix.agent)" && echo "published APK is running"
+            adb uninstall com.vyzorix.agent
+
             # The bridge refuses a permission-gated API before it runs, so a fresh
             # emulator fails bluetooth/call/wifi control for a reason that has nothing
             # to do with the change under test. Install the app and grant the runtime
@@ -224,7 +246,7 @@ jobs:
             # `:app:buildVyzorixCli` cross-compiles the container CLI and needs the
             # ARM toolchains; this job is about Firebase, not the container, so the
             # archive is skipped rather than pulling in two more compilers.
-            ./gradlew :app:connectedDebugAndroidTest -ProotfsAbi=x86_64 -x buildVyzorixCli -x stageVyzorixCli --no-daemon --stacktrace
+            ./gradlew :app:connectedDebugAndroidTest -ProotfsAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.vyzorix.container=absent -x buildVyzorixCli -x stageVyzorixCli --no-daemon --stacktrace
 
       - name: Upload instrumented test report on failure
         if: failure()

@@ -54,6 +54,7 @@ class ApiLiveE2ETest {
 
     @Before
     fun startTheService() {
+        assumeTrue("the container is not built in this job", !containerDeclaredAbsent())
         VyzorixForegroundService.start(context)
 
         assumeTrue(
