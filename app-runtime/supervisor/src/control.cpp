@@ -202,9 +202,9 @@ std::string HandleRequest(Manager *manager, const std::string &request_json) {
             const bool asJson = jsonValue != nullptr &&
                                 jsonValue->type == vjson::Value::Type::Bool && jsonValue->boolean;
             if (asJson) {
-                return ReplyOk("{\"app\":\"" + vjson::Escape(name) + "\",\"lines\":" +
-                               std::to_string(lines) + ",\"truncated\":" +
-                               (truncated ? "true" : "false") +
+                return ReplyOk("{\"app\":\"" + vjson::Escape(name) +
+                               "\",\"lines\":" + std::to_string(lines) +
+                               ",\"truncated\":" + (truncated ? "true" : "false") +
                                ",\"redacted\":false,\"redactions\":0,\"output\":\"" +
                                vjson::Escape(text) + "\"}");
             }
@@ -214,9 +214,10 @@ std::string HandleRequest(Manager *manager, const std::string &request_json) {
 
         if (op == op::kEvents) {
             const vjson::Value *limitValue = request.Find("limit");
-            const int limit = limitValue != nullptr && limitValue->type == vjson::Value::Type::Number
-                                  ? static_cast<int>(limitValue->number)
-                                  : 50;
+            const int limit =
+                limitValue != nullptr && limitValue->type == vjson::Value::Type::Number
+                    ? static_cast<int>(limitValue->number)
+                    : 50;
             const std::string before = StringArg(request, "before");
 
             return ReplyOk(manager->EventsJson(name, limit, before));
@@ -265,14 +266,14 @@ std::string HandleRequest(Manager *manager, const std::string &request_json) {
             }
 
             const vjson::Value *restart = request.Find("restart");
-            const bool doRestart = restart != nullptr &&
-                                   restart->type == vjson::Value::Type::Bool && restart->boolean;
+            const bool doRestart =
+                restart != nullptr && restart->type == vjson::Value::Type::Bool && restart->boolean;
             if (doRestart) {
                 manager->Restart(name);
             }
 
-            return ReplyOk("{\"app\":\"" + vjson::Escape(name) + "\",\"restarted\":" +
-                           (doRestart ? "true" : "false") + "}");
+            return ReplyOk("{\"app\":\"" + vjson::Escape(name) +
+                           "\",\"restarted\":" + (doRestart ? "true" : "false") + "}");
         }
 
         if (op == op::kCreate) {

@@ -13,9 +13,9 @@
 #define VYZORIX_SUPERVISOR_H
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
-#include <deque>
 #include <string>
 #include <vector>
 

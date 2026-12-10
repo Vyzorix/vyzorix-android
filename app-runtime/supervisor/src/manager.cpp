@@ -506,7 +506,6 @@ void Manager::Poll() {
     }
 }
 
-
 // ---------------------------------------------------------------------------
 // App surface reads: status, events, env.
 // ---------------------------------------------------------------------------
@@ -515,9 +514,9 @@ std::string Manager::EventsPathFor(const std::string &name) const {
     return metaDir_ + "/events/" + name + ".jsonl";
 }
 
-void Manager::RecordEvent(const std::string &name, const std::string &type, const std::string &actor,
-                          const std::string &detail, int pid, const std::string &exitKind,
-                          int exitCode, std::int64_t nextStartMs) {
+void Manager::RecordEvent(const std::string &name, const std::string &type,
+                          const std::string &actor, const std::string &detail, int pid,
+                          const std::string &exitKind, int exitCode, std::int64_t nextStartMs) {
     AppEvent event;
     event.atMs = host_->NowMs();
     event.id = "evt_" + std::to_string(event.atMs) + "_" + std::to_string(eventSeq_++);
@@ -543,9 +542,9 @@ void Manager::RecordEvent(const std::string &name, const std::string &type, cons
     out << "{\"id\":\"" << vjson::Escape(event.id) << "\",\"app\":\"" << vjson::Escape(name)
         << "\",\"type\":\"" << vjson::Escape(event.type) << "\",\"atMs\":" << event.atMs
         << ",\"actor\":\"" << vjson::Escape(event.actor) << "\",\"pid\":" << event.pid
-        << ",\"exitKind\":\"" << vjson::Escape(event.exitKind) << "\",\"exitCode\":"
-        << event.exitCode << ",\"nextStartMs\":" << event.nextStartMs << ",\"detail\":\""
-        << vjson::Escape(event.detail) << "\"}\n";
+        << ",\"exitKind\":\"" << vjson::Escape(event.exitKind)
+        << "\",\"exitCode\":" << event.exitCode << ",\"nextStartMs\":" << event.nextStartMs
+        << ",\"detail\":\"" << vjson::Escape(event.detail) << "\"}\n";
 }
 
 void Manager::LoadEvents() {
@@ -565,15 +564,24 @@ void Manager::LoadEvents() {
             try {
                 const vjson::Value value = vjson::Parse(line);
                 AppEvent event;
-                if (const vjson::Value *v = value.Find("id"); v != nullptr && v->IsString()) event.id = v->string;
-                if (const vjson::Value *v = value.Find("type"); v != nullptr && v->IsString()) event.type = v->string;
-                if (const vjson::Value *v = value.Find("actor"); v != nullptr && v->IsString()) event.actor = v->string;
-                if (const vjson::Value *v = value.Find("detail"); v != nullptr && v->IsString()) event.detail = v->string;
-                if (const vjson::Value *v = value.Find("exitKind"); v != nullptr && v->IsString()) event.exitKind = v->string;
-                if (const vjson::Value *v = value.Find("atMs"); v != nullptr) event.atMs = static_cast<std::int64_t>(v->number);
-                if (const vjson::Value *v = value.Find("pid"); v != nullptr) event.pid = static_cast<int>(v->number);
-                if (const vjson::Value *v = value.Find("exitCode"); v != nullptr) event.exitCode = static_cast<int>(v->number);
-                if (const vjson::Value *v = value.Find("nextStartMs"); v != nullptr) event.nextStartMs = static_cast<std::int64_t>(v->number);
+                if (const vjson::Value *v = value.Find("id"); v != nullptr && v->IsString())
+                    event.id = v->string;
+                if (const vjson::Value *v = value.Find("type"); v != nullptr && v->IsString())
+                    event.type = v->string;
+                if (const vjson::Value *v = value.Find("actor"); v != nullptr && v->IsString())
+                    event.actor = v->string;
+                if (const vjson::Value *v = value.Find("detail"); v != nullptr && v->IsString())
+                    event.detail = v->string;
+                if (const vjson::Value *v = value.Find("exitKind"); v != nullptr && v->IsString())
+                    event.exitKind = v->string;
+                if (const vjson::Value *v = value.Find("atMs"); v != nullptr)
+                    event.atMs = static_cast<std::int64_t>(v->number);
+                if (const vjson::Value *v = value.Find("pid"); v != nullptr)
+                    event.pid = static_cast<int>(v->number);
+                if (const vjson::Value *v = value.Find("exitCode"); v != nullptr)
+                    event.exitCode = static_cast<int>(v->number);
+                if (const vjson::Value *v = value.Find("nextStartMs"); v != nullptr)
+                    event.nextStartMs = static_cast<std::int64_t>(v->number);
                 ring.push_back(event);
             } catch (const std::exception &) {
                 // A corrupt line is skipped; the timeline is diagnostics, not the
@@ -637,26 +645,26 @@ std::string Manager::StatusJson() {
         const std::string address = exposed ? ExposedAddress(app.name) : std::string();
 
         out += "{\"name\":\"" + vjson::Escape(app.name) + "\",\"state\":\"" + state +
-               "\",\"pid\":" + std::to_string(pid) + ",\"startedAgoMs\":" +
-               std::to_string(startedAgo) + ",\"restarts\":" +
+               "\",\"pid\":" + std::to_string(pid) +
+               ",\"startedAgoMs\":" + std::to_string(startedAgo) + ",\"restarts\":" +
                std::to_string(restarts_.count(app.name) ? restarts_[app.name] : 0) +
-               ",\"port\":" + std::to_string(app.port) + ",\"autostart\":" +
-               (app.autostart ? "true" : "false") + ",\"nextStartInMs\":" +
-               std::to_string(nextStartIn) + ",\"lastExit\":";
+               ",\"port\":" + std::to_string(app.port) +
+               ",\"autostart\":" + (app.autostart ? "true" : "false") +
+               ",\"nextStartInMs\":" + std::to_string(nextStartIn) + ",\"lastExit\":";
 
         const auto last = lastExit_.find(app.name);
         if (last == lastExit_.end() || !last->second.present) {
             out += "null";
         } else {
-            out += "{\"kind\":\"" + vjson::Escape(last->second.kind) + "\",\"code\":" +
-                   std::to_string(last->second.code) + ",\"atMs\":" +
-                   std::to_string(last->second.atMs) + "}";
+            out += "{\"kind\":\"" + vjson::Escape(last->second.kind) +
+                   "\",\"code\":" + std::to_string(last->second.code) +
+                   ",\"atMs\":" + std::to_string(last->second.atMs) + "}";
         }
 
         out += ",\"exposure\":{\"mode\":\"" + std::string(exposed ? "exposed" : "not_exposed") +
                "\",\"bind\":\"" + vjson::Escape(bind) + "\",\"address\":\"" +
-               vjson::Escape(address) + "\",\"tokenRequired\":" +
-               (tokenRequired ? "true" : "false") + "}}";
+               vjson::Escape(address) +
+               "\",\"tokenRequired\":" + (tokenRequired ? "true" : "false") + "}}";
     }
 
     out += "]}";
@@ -708,13 +716,13 @@ std::string Manager::EventsJson(const std::string &name, int limit, const std::s
         count++;
         lastId = rit->id;
 
-        events += "{\"id\":\"" + vjson::Escape(rit->id) + "\",\"app\":\"" +
-                  vjson::Escape(name) + "\",\"type\":\"" + vjson::Escape(rit->type) +
+        events += "{\"id\":\"" + vjson::Escape(rit->id) + "\",\"app\":\"" + vjson::Escape(name) +
+                  "\",\"type\":\"" + vjson::Escape(rit->type) +
                   "\",\"atMs\":" + std::to_string(rit->atMs) + ",\"actor\":\"" +
                   vjson::Escape(rit->actor) + "\",\"pid\":" + std::to_string(rit->pid) +
-                  ",\"exitKind\":\"" + vjson::Escape(rit->exitKind) + "\",\"exitCode\":" +
-                  std::to_string(rit->exitCode) + ",\"nextStartMs\":" +
-                  std::to_string(rit->nextStartMs) + ",\"detail\":\"" +
+                  ",\"exitKind\":\"" + vjson::Escape(rit->exitKind) +
+                  "\",\"exitCode\":" + std::to_string(rit->exitCode) +
+                  ",\"nextStartMs\":" + std::to_string(rit->nextStartMs) + ",\"detail\":\"" +
                   vjson::Escape(rit->detail) + "\"}";
     }
 
@@ -767,7 +775,6 @@ std::string Manager::EnvJson(const std::string &name) {
 
     return "{\"env\":" + env + ",\"secrets\":" + secrets + "}";
 }
-
 
 bool Manager::SetEnv(const std::string &name, const std::map<std::string, std::string> &env) {
     vapps::App *app = registry_.Find(name);

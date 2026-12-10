@@ -342,7 +342,6 @@ void TestFsOps() {
           "fs.read refuses a missing path");
 }
 
-
 std::string FsWrite(Fixture &f, const std::string &path, const std::string &base64,
                     const std::string &extra = "") {
     return f.Request("{\"op\":\"fs.write\",\"path\":\"" + path + "\",\"data\":\"" + base64 +
@@ -390,8 +389,8 @@ void TestFsSecretNeedsConfirmation() {
         f.Request("{\"op\":\"fs.read\",\"path\":\"" + env + "\",\"confirm\":true}");
     Check(Fixture::IsOk(allowed), "fs.read allows a confirmed secret");
 
-    const std::string copyDenied = f.Request("{\"op\":\"fs.copy\",\"from\":\"" + env +
-                                             "\",\"to\":\"" + root + "/copy.env\"}");
+    const std::string copyDenied =
+        f.Request("{\"op\":\"fs.copy\",\"from\":\"" + env + "\",\"to\":\"" + root + "/copy.env\"}");
     Check(!Fixture::IsOk(copyDenied), "fs.copy refuses an unconfirmed secret");
 }
 
@@ -404,19 +403,19 @@ void TestFsCopyCopiesBytes() {
 
     Check(Fixture::IsOk(FsWrite(f, src, "aGVsbG8=")), "fs.write creates the copy source");
 
-    Check(Fixture::IsOk(f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" +
-                                  dst + "\"}")),
+    Check(Fixture::IsOk(
+              f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" + dst + "\"}")),
           "fs.copy copies a file");
 
     const std::string read = f.Request("{\"op\":\"fs.read\",\"path\":\"" + dst + "\"}");
     Check(Fixture::IsOk(read) && read.find("aGVsbG8=") != std::string::npos,
           "fs.copy preserves the bytes");
 
-    Check(!Fixture::IsOk(f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" +
-                                   dst + "\"}")),
+    Check(!Fixture::IsOk(
+              f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" + dst + "\"}")),
           "fs.copy refuses to overwrite without the flag");
-    Check(Fixture::IsOk(f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" +
-                                  dst + "\",\"overwrite\":true}")),
+    Check(Fixture::IsOk(f.Request("{\"op\":\"fs.copy\",\"from\":\"" + src + "\",\"to\":\"" + dst +
+                                  "\",\"overwrite\":true}")),
           "fs.copy overwrites with the flag");
 }
 

@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <climits>
-#include <cstdlib>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -548,10 +548,10 @@ std::string HandleWrite(const std::string &path, const std::string &dataBase64, 
             return ReplyError(std::string("cannot stat ") + target + ": " + std::strerror(errno));
         }
 
-        return ReplyOk("{\"written\":" + std::to_string(static_cast<long long>(written)) +
-                       ",\"size\":" + std::to_string(static_cast<long long>(writtenStat.st_size)) +
-                       ",\"mtime\":" +
-                       std::to_string(static_cast<long long>(writtenStat.st_mtime)) + "}");
+        return ReplyOk(
+            "{\"written\":" + std::to_string(static_cast<long long>(written)) +
+            ",\"size\":" + std::to_string(static_cast<long long>(writtenStat.st_size)) +
+            ",\"mtime\":" + std::to_string(static_cast<long long>(writtenStat.st_mtime)) + "}");
     }
 
     int flags = O_WRONLY | O_CREAT | O_CLOEXEC;
@@ -589,7 +589,8 @@ std::string HandleWrite(const std::string &path, const std::string &dataBase64, 
 
     return ReplyOk("{\"written\":" + std::to_string(static_cast<long long>(total)) +
                    ",\"size\":" + std::to_string(static_cast<long long>(writtenStat.st_size)) +
-                   ",\"mtime\":" + std::to_string(static_cast<long long>(writtenStat.st_mtime)) + "}");
+                   ",\"mtime\":" + std::to_string(static_cast<long long>(writtenStat.st_mtime)) +
+                   "}");
 }
 
 std::string HandleMkdir(const std::string &path, bool recursive) {
@@ -659,7 +660,8 @@ std::string HandleRename(const std::string &from, const std::string &to, std::in
     return ReplyOk("{\"renamed\":true}");
 }
 
-std::string HandleCopy(const std::string &from, const std::string &to, bool overwrite, bool confirm) {
+std::string HandleCopy(const std::string &from, const std::string &to, bool overwrite,
+                       bool confirm) {
     if (ResolvesIntoPseudo(from) || ResolvesIntoPseudo(to)) {
         return ReplyError("pseudo-filesystems are not browsable");
     }
@@ -706,8 +708,8 @@ std::string HandleCopy(const std::string &from, const std::string &to, bool over
 
         std::size_t written = 0;
         while (written < static_cast<std::size_t>(n)) {
-            const ssize_t w = ::write(out, buffer.data() + written,
-                                      static_cast<std::size_t>(n) - written);
+            const ssize_t w =
+                ::write(out, buffer.data() + written, static_cast<std::size_t>(n) - written);
             if (w <= 0) {
                 ::close(in);
                 ::close(out);
@@ -728,9 +730,9 @@ std::string HandleCopy(const std::string &from, const std::string &to, bool over
         return ReplyError(std::string("cannot stat ") + to + ": " + std::strerror(errno));
     }
 
-    return ReplyOk("{\"copied\":true,\"size\":" +
-                   std::to_string(static_cast<long long>(writtenStat.st_size)) +
-                   ",\"mtime\":" + std::to_string(static_cast<long long>(writtenStat.st_mtime)) + "}");
+    return ReplyOk(
+        "{\"copied\":true,\"size\":" + std::to_string(static_cast<long long>(writtenStat.st_size)) +
+        ",\"mtime\":" + std::to_string(static_cast<long long>(writtenStat.st_mtime)) + "}");
 }
 
 } // namespace
