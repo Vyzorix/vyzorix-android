@@ -1,5 +1,6 @@
 package com.vyzorix.screens
 
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -21,6 +22,7 @@ object LaunchNotification {
     private const val CHANNEL_ID = "vyzorix_launch"
     private const val CHANNEL_NAME = "App launches"
 
+    @SuppressLint("MissingPermission") // guarded by areNotificationsEnabled() below.
     fun post(
         context: Context,
         intent: Intent,
@@ -48,7 +50,11 @@ object LaunchNotification {
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(id, notification)
+        // Covers both the POST_NOTIFICATIONS grant (Android 13+) and a blocked channel.
+        val manager = NotificationManagerCompat.from(context)
+        if (manager.areNotificationsEnabled()) {
+            manager.notify(id, notification)
+        }
 
         return id
     }

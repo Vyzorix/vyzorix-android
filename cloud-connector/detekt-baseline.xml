@@ -6,6 +6,7 @@
     <ID>CyclomaticComplexMethod:LocalDataServer.kt$LocalDataServer$private fun dispatch( method: String, uri: URI, body: ByteArray, grant: LocalGrant, ): Reply</ID>
     <ID>CyclomaticComplexMethod:LocalDataServer.kt$LocalDataServer$private fun serveWebSocket( client: Socket, input: InputStream, output: OutputStream, request: Request, )</ID>
     <ID>LargeClass:LocalDataServer.kt$LocalDataServer</ID>
+    <ID>LongMethod:AppCommands.kt$AppCommands$private fun convertStatus(raw: String): String</ID>
     <ID>LongMethod:CloudConnectionFactory.kt$CloudConnectionFactory$fun create( context: Context, baseUrl: String, serverPublicKeyPem: String, /** The APK's version name and code; the update check compares the code. */ appBuild: AppBuild, /** The install step. Supplied by the app: it needs an Activity and a provider. */ apkInstaller: ApkInstaller, tierHint: Int = 0, /** * The app-supplied half of console-driven installs: where a verified asset is * placed, and what is already on the device. Null keeps `ASSET_INSTALL` * unregistered, so an unwired build refuses it rather than accepting and * dropping it. */ assetInstall: AssetInstallSeam? = null, ): CloudConnection?</ID>
     <ID>LongMethod:LocalDataServer.kt$LocalDataServer$private fun dispatch( method: String, uri: URI, body: ByteArray, grant: LocalGrant, ): Reply</ID>
     <ID>LongMethod:LocalDataServer.kt$LocalDataServer$private fun handleControl( relay: TerminalRelay?, grant: LocalGrant, peer: Peer, text: String, output: OutputStream, channel: SecureChannel, )</ID>
@@ -62,61 +63,13 @@
     <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$7</ID>
     <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$9</ID>
     <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$96</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$exposure["mode"]?.jsonPrimitive?.content == "not_exposed" -&gt; "not_exposed"</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$if</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$put("at", if (at &gt; 0 &amp;&amp; supervisorNow &gt; 0) now - (supervisorNow - at) else now)</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$put("tokenRequired", exposure["tokenRequired"] ?: JsonPrimitive(false))</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$root.forEach { (key, value) -&gt; if (key != "apps" &amp;&amp; key != "nowMs") put(key, value) }</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$root.forEach { (key, value) -&gt; if (key != "events" &amp;&amp; key != "nowMs") put(key, value) }</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$val at = lastExit["atMs"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$val bind = exposure["bind"]?.jsonPrimitive?.content.orEmpty()</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands$val startedAgo = obj["startedAgoMs"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands.Expose$val reply = client.call("expose", mapOf("name" to name, "bind" to bind, "token" to token))</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands.SetEnv$val env = obj["env"] as? JsonObject ?: return CommandOutcome.failed("env_set requires env")</ID>
-    <ID>MaxLineLength:AppCommands.kt$AppCommands.Unexpose$val name = appName(args) ?: return CommandOutcome.failed("unexpose requires an app name")</ID>
-    <ID>MaxLineLength:CloudConnection.kt$CloudConnection$?:</ID>
-    <ID>MaxLineLength:CloudConnection.kt$CloudConnection$CloudJson.json.parseToJsonElement(raw).jsonObject["grantId"]?.jsonPrimitive?.content</ID>
-    <ID>MaxLineLength:CloudConnection.kt$CloudConnection$private</ID>
-    <ID>MaxLineLength:CloudConnection.kt$CloudConnection$val drawable = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull() ?: return null</ID>
-    <ID>MaxLineLength:CloudConnectionFactory.kt$CloudConnectionFactory$"APP_ENV" to AppCommands.Env(appControl(context), DeviceRedactor(File(context.filesDir, APPS_DIR)))</ID>
-    <ID>MaxLineLength:CloudConnectionFactory.kt$CloudConnectionFactory$"APP_EVENTS" to AppCommands.Events(appControl(context), DeviceRedactor(File(context.filesDir, APPS_DIR)))</ID>
-    <ID>MaxLineLength:CloudConnectionFactory.kt$CloudConnectionFactory$"APP_LOGS" to AppCommands.Logs(appControl(context), DeviceRedactor(File(context.filesDir, APPS_DIR)))</ID>
-    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor$val events = root["events"]?.let { it as? kotlinx.serialization.json.JsonArray } ?: return Redacted(raw, 0)</ID>
-    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$Regex("(?i)[\"']?\\b(api[_-]?key|apikey|api[_-]?secret|secret[_-]?key|secret|access[_-]?key[_-]?id|auth[_-]?token|access[_-]?token|refresh[_-]?token|token|password|passwd|pwd|credential|private[_-]?key)[\"']?\\s*[=:]\\s*[\"']?([^\\s\"',}]{4,})[\"']?")</ID>
-    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$Regex("(?i)\\b([a-z][a-z0-9+.-]*)://([^\\s/@:]*)(?::([^\\s/@]*))?@([^\\s/?#\"']*)")</ID>
-    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$Regex("(?i)\\b(authorization|proxy-authorization|auth|x-api-key|x-auth-token)\\s*:\\s*(?:bearer|basic|token)?\\s*([\\S]{8,})")</ID>
-    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$Regex("(?is)-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----")</ID>
-    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$val UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")</ID>
-    <ID>MaxLineLength:LocalAuditQueue.kt$LocalAuditQueue$temp.writeText(events.joinToString("\n") { CloudJson.outbound.encodeToString(LocalAuditEvent.serializer(), it) })</ID>
-    <ID>MaxLineLength:LocalChannel.kt$LocalChannel$)</ID>
-    <ID>MaxLineLength:LocalChannel.kt$LocalChannel$fun key(label: String)</ID>
-    <ID>MaxLineLength:LocalChannel.kt$LocalChannel$if (value.size &gt; 32 &amp;&amp; value[0] == 0.toByte()) value.copyOfRange(1, value.size) else value</ID>
-    <ID>MaxLineLength:LocalChannel.kt$LocalChannel$internal fun newNonce(random: SecureRandom): ByteArray</ID>
-    <ID>MaxLineLength:LocalChannel.kt$LocalChannel$require</ID>
-    <ID>MaxLineLength:LocalChannel.kt$LocalChannel$val salt = MessageDigest.getInstance("SHA-256").digest(transcript.toByteArray(Charsets.UTF_8))</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"""{"ok":true,"deviceId":${quote(deviceId)},"version":${quote(version)},"encrypted":true}"""</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"""{"type":"pty_error","sessionId":${quote(sessionId)},"error":"session limit reached"}"""</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"""{"type":"pty_error","sessionId":${quote(sessionId)},"error":"the shell could not be opened"}"""</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?i)[\"']?\\b(api[_-]?key|apikey|api[_-]?secret|secret[_-]?key|secret|access[_-]?key[_-]?id|auth[_-]?token|access[_-]?token|refresh[_-]?token|token|password|passwd|pwd|credential|private[_-]?key)[\"']?\\s*[=:]\\s*[\"']?([^\\s\"',}]{4,})[\"']?"</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?i)\\b([a-z][a-z0-9+.-]*)://([^\\s/@:]*)(?::([^\\s/@]*))?@([^\\s/?#\"']*)"</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?i)\\b(authorization|proxy-authorization|auth|x-api-key|x-auth-token)\\s*:\\s*(?:bearer|basic|token)?\\s*([\\S]{8,})"</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?is)-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"</ID>
     <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"""{"type":"screens_error","screenId":"","code":"screens_unavailable","detail":"no screen is open on this socket"}"""</ID>
     <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"""{"type":"screens_error","screenId":"","code":"screens_unavailable","detail":"screens are not available"}"""</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$?:</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$append("Access-Control-Allow-Headers: Authorization, Content-Type, X-Vyzorix-Channel\r\n")</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$fun</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$if (api !in grant.apiAllowlist) return jsonReply(403, errorJson("this lease may not call $api"))</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$return Reply(if (outcome.isOk) 200 else 400, json.toByteArray(Charsets.UTF_8), "application/json")</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$sendSealed(output, channel, """{"type":"pty_error","sessionId":"","error":"a valid local grant is required"}""")</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$sendSealed(output, channel, """{"type":"pty_error","sessionId":"","error":"terminal is not available"}""")</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$sendSealed(output, channel, """{"type":"pty_opened","sessionId":${quote(sessionId)}}""")</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$val channelId = LocalChannel.encode(ByteArray(CHANNEL_ID_BYTES).also { RANDOM.nextBytes(it) })</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$val grant = LocalGrants.verify(envelope.str("grant"), deviceId, serverKeys, deviceKeyFingerprint)</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$val grant = LocalGrants.verify(hello.str("grant"), deviceId, serverKeys, deviceKeyFingerprint)</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$val obj = runCatching { CloudJson.json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return</ID>
-    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$val token = SessionTokenRegistry().issue("local", deviceId, grant.userId, grant.apiAllowlist.toSet())</ID>
-    <ID>MaxLineLength:LocalGrant.kt$LocalGrants$if (ownKeyFingerprint.isEmpty() || grant.deviceKeyFingerprint != ownKeyFingerprint) return null</ID>
-    <ID>MaxLineLength:ScreenFrames.kt$ScreenFrames$require(payload.size &lt;= MAX_PAYLOAD) { "screen payload ${payload.size} exceeds $MAX_PAYLOAD" }</ID>
-    <ID>MaxLineLength:ScreenRelay.kt$ScreenRelay$if (screenId in owned) sendBinary(ScreenFrames.video(screenId, ScreenFrames.TYPE_VIDEO_FRAME, bytes))</ID>
-    <ID>MaxLineLength:ScreenRelay.kt$ScreenRelay$keycode = if (name == "key" &amp;&amp; extra.size &gt;= 2) ScreenFrames.shortAt(extra, 0) else 0</ID>
-    <ID>MaxLineLength:TerminalRelay.kt$TerminalRelay$if</ID>
+    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"Access-Control-Allow-Headers: Authorization, Content-Type, X-Vyzorix-Channel\r\n"</ID>
     <ID>ReturnCount:LocalDataServer.kt$LocalDataServer$private fun dispatch( method: String, uri: URI, body: ByteArray, grant: LocalGrant, ): Reply</ID>
     <ID>SwallowedException:AppCommands.kt$AppCommands$e: Exception</ID>
     <ID>SwallowedException:DeviceRedactor.kt$DeviceRedactor$e: Exception</ID>
