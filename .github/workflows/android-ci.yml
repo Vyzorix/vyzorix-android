@@ -156,6 +156,9 @@ jobs:
   emulator:
     name: emulator — Google APIs (GMS) image + instrumented tests
     runs-on: ubuntu-latest
+    # An instrumented run that blocks used to sit on the runner for the default six
+    # hours. Thirty minutes is enough for the suite and fails visibly instead.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -211,6 +214,20 @@ jobs:
             # by line, so a trailing backslash is passed through literally.
             if ! adb shell pm list packages | grep -q 'com.google.android.gms'; then echo "GMS is missing from this system image"; exit 1; fi
             echo "Play services present"
+
+            # Smoke-test the published agent: take the highest app-v* release from the
+            # public assets repo, install it, launch it, and require the process to be
+            # alive. The debug build below then replaces it for the instrumented suite,
+            # so a release signed with a different key cannot block the install.
+            APK_URL=$(curl -fsSL "https://api.github.com/repos/VinnsEdesigner/gz-_ASSETS/releases?per_page=100" | jq -r '[.[] | select(.tag_name | startswith("app-v"))] | sort_by(.tag_name | ltrimstr("app-v") | split(".") | map(tonumber)) | last | .assets[] | select(.name | endswith(".apk")) | .browser_download_url')
+            echo "published agent: $APK_URL"
+            curl -fsSL -o "$RUNNER_TEMP/latest-agent.apk" "$APK_URL"
+            adb install -r -t "$RUNNER_TEMP/latest-agent.apk"
+            adb shell pm grant com.vyzorix.agent android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+            adb shell monkey -p com.vyzorix.agent -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+            sleep 8
+            test -n "$(adb shell pidof com.vyzorix.agent)" && echo "published APK is running"
+            adb uninstall com.vyzorix.agent
 
             # The bridge refuses a permission-gated API before it runs, so a fresh
             # emulator fails bluetooth/call/wifi control for a reason that has nothing
