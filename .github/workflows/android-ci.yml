@@ -246,7 +246,7 @@ jobs:
             # `:app:buildVyzorixCli` cross-compiles the container CLI and needs the
             # ARM toolchains; this job is about Firebase, not the container, so the
             # archive is skipped rather than pulling in two more compilers.
-            ./gradlew :app:connectedDebugAndroidTest -ProotfsAbi=x86_64 -x buildVyzorixCli -x stageVyzorixCli --no-daemon --stacktrace
+            ./gradlew :app:connectedDebugAndroidTest -ProotfsAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.vyzorix.container=absent -x buildVyzorixCli -x stageVyzorixCli --no-daemon --stacktrace
 
       - name: Upload instrumented test report on failure
         if: failure()

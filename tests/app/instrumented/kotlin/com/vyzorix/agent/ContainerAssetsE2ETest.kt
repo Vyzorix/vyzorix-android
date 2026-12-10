@@ -6,6 +6,7 @@ import com.vyzorix.container.ProotLauncher
 import com.vyzorix.service.RootfsBootstrap
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -22,6 +23,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ContainerAssetsE2ETest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Before
+    fun theContainerMustBeBuiltHere() {
+        assumeTrue("the container is not built in this job", !containerDeclaredAbsent())
+    }
 
     @Test
     fun theCoreRootfsIsFetchedAndBecomesReady() {

@@ -27,6 +27,8 @@ class ScreenHelperLiveTest {
 
     @Test(timeout = 120_000)
     fun screenCreateStreamsH264() {
+        assumeTrue("the container is not built in this job", !containerDeclaredAbsent())
+
         val manager = ScreenManagerHolder.forContext(context)
         assumeTrue(
             "a screen needs tier 2 (shell) or tier 3 (root)",

@@ -33,6 +33,7 @@ class ProotFromAppProcessTest {
 
     @Before
     fun install() {
+        assumeTrue("the container is not built in this job", !containerDeclaredAbsent())
         RootfsBootstrap.ensureInstalled(context)
     }
 

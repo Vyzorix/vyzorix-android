@@ -56,6 +56,7 @@ class ContainerTerminalE2ETest {
 
     @Before
     fun startTheService() {
+        assumeTrue("the container is not built in this job", !containerDeclaredAbsent())
         // The service, not just the installer, and that is load-bearing.
         //
         // `ProotLauncher.binds` binds `files/android.sock` into the container, and that
