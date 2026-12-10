@@ -10,6 +10,23 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+/** True when [name] is an executable on PATH. */
+fun hasCommand(name: String): Boolean =
+    System
+        .getenv("PATH")
+        ?.split(File.pathSeparator)
+        ?.any { dir -> File(dir, name).canExecute() }
+        ?: false
+
+/** The cross-compiler `scripts/build-vyzorix-cli.sh` uses for [abi], or "". */
+fun crossCompilerFor(abi: String): String =
+    when (abi) {
+        "arm64" -> "aarch64-linux-gnu-g++"
+        "armeabi-v7a" -> "arm-linux-gnueabihf-g++"
+        "x86_64" -> "x86_64-linux-gnu-g++"
+        else -> ""
+    }
+
 /**
  * The cloud base URL. Empty when unset, which makes the app run bridge-only.
  *
@@ -107,6 +124,24 @@ fun requireCloudConfigForRelease() {
 }
 
 requireCloudConfigForRelease()
+
+/**
+ * A signing value from a Gradle property, then the environment, then null.
+ *
+ * The keystore itself is never in the repo: the release build takes its path and
+ * passwords from `-PkeystoreFile=...` or `VYZORIX_KEYSTORE_FILE`, and a build without
+ * them simply stays unsigned (which is what `gate` and a debug build want).
+ */
+fun signingValue(
+    property: String,
+    env: String,
+): String? = (findProperty(property) as String?) ?: System.getenv(env)
+
+/** The release keystore, or null when this build has none. */
+fun releaseKeystoreFile(): File? =
+    signingValue("keystoreFile", "VYZORIX_KEYSTORE_FILE")
+        ?.let { rootProject.file(it) }
+        ?.takeIf { it.isFile }
 
 /**
  * The ABI whose rootfs is bundled in the APK.
@@ -346,9 +381,19 @@ android {
                 "adbSha256",
                 "VYZORIX_ADB_SHA256",
             )
+        // The opt-in container tier (Debian + podman + runsc). It is ~330 MB, so it
+        // always downloads; an empty sum disables the fetch rather than fetching it
+        // unverified. Derived from the build's SHA256SUMS when present.
+        val containerTierSha =
+            runtimeAssetSha256(
+                "debian-container-${bundledRootfsAbi()}.tar.gz",
+                "containerTierSha256",
+                "VYZORIX_CONTAINER_TIER_SHA256",
+            )
         buildConfigField("String", "RUNSC_SHA256", "\"$runscAssetSha\"")
         buildConfigField("String", "DOCKER_SHA256", "\"$dockerAssetSha\"")
         buildConfigField("String", "ADB_SHA256", "\"$adbAssetSha\"")
+        buildConfigField("String", "CONTAINER_TIER_SHA256", "\"$containerTierSha\"")
         // Allow the terminal to run a plain device shell when the container is
         // not installed. Off unless asked for, because that shell runs as the app's
         // uid and can read the app's private files, which the container exists to
@@ -375,14 +420,29 @@ android {
         noCompress += listOf("tar.gz", "l3")
     }
 
+    signingConfigs {
+        // Created only when a keystore is supplied, so a checkout with no release key
+        // still configures and builds (unsigned) instead of failing at configuration.
+        releaseKeystoreFile()?.let { store ->
+            create("release") {
+                storeFile = store
+                storePassword = signingValue("keystorePassword", "VYZORIX_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "VYZORIX_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "VYZORIX_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
             isDebuggable = true
         }
         getByName("release") {
-            // Unsigned at this stage; signing lands with the distribution story
-            // (sideload only — see the targetSdk note).
+            // Signed when a keystore is supplied (see `signingConfigs` above); an
+            // unsigned release is still produced for a checkout without the key, which
+            // is what `gate` and local verification use.
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             isShrinkResources = false
         }
@@ -439,7 +499,10 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.appcheck.playintegrity)
-    debugImplementation(libs.firebase.appcheck.debug)
+    // The debug provider is referenced by VyzorixFirebase in src/main, so it must be
+    // on the release compile classpath too. It is only installed when BuildConfig.DEBUG
+    // is true, so a release build still uses Play Integrity at runtime.
+    implementation(libs.firebase.appcheck.debug)
     // The signed token-upload and result-report calls are made from this module.
     implementation(libs.okhttp)
 
@@ -526,7 +589,11 @@ val buildVyzorixCli by tasks.registering(Exec::class) {
     description = "Cross-compiles the the Vyzorix CLI container binaries for ${bundledRootfsAbi()}."
 
     val script = rootProject.file("scripts/build-vyzorix-cli.sh")
-    onlyIf { script.isFile }
+    // Skipped when the cross-compiler is missing: a checkout that already carries the
+    // archive in app-runtime/dist needs no compiler, and staging bundles that archive.
+    onlyIf {
+        script.isFile && hasCommand(crossCompilerFor(bundledRootfsAbi()))
+    }
     if (script.isFile) {
         commandLine("bash", script.absolutePath, "--arch", bundledRootfsAbi())
         inputs.dir(rootProject.file("app-runtime/supervisor/src"))

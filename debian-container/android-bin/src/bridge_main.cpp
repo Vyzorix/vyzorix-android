@@ -47,11 +47,46 @@ void PrintUsage(const std::string &name) {
     std::cout << "usage: " << name << " [key=value ...]\n"
               << "       " << name << " --json '{\"k\":\"v\"}'\n"
               << "       " << name << " --api NAME [key=value ...]\n"
-              << "       " << name << " --list\n"
-              << "\n"
-              << "Calls the Android bridge API `" << name << "` and prints its result.\n"
-              << "The bridge socket and session token come from the environment\n"
-              << "(VYZORIX_BRIDGE_SOCKET, VYZORIX_BRIDGE_TOKEN).\n";
+              << "       " << name << " --list\n";
+}
+
+/**
+ * Prints the subcommands of a command that has no top-level API (e.g. `usb`).
+ *
+ * Running the bare symlink is a common mistake, and the raw API list is the wrong
+ * answer: the user needs the command forms (`usb state`, `usb events`, ...). Returns
+ * false when `command` has no subcommands, so the caller can fall back.
+ */
+bool PrintSubcommands(const std::string &command) {
+    std::string subs;
+    for (std::size_t i = 0; i < kCommandCount; i++) {
+        if (command != kCommands[i].name || kCommands[i].subcommand[0] == '\0') {
+            continue;
+        }
+        if (!subs.empty()) {
+            subs += " | ";
+        }
+        subs += kCommands[i].subcommand;
+    }
+
+    if (subs.empty()) {
+        return false;
+    }
+
+    std::cerr << command << ": needs a subcommand: " << subs << "\n";
+
+    return true;
+}
+
+/** True when `name` is a command in the generated catalog. */
+bool IsCommandName(const std::string &name) {
+    for (std::size_t i = 0; i < kCommandCount; i++) {
+        if (name == kCommands[i].name) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /** Turns `key=value` arguments into a JSON object body. */
@@ -102,6 +137,9 @@ int main(int argc, char **argv) {
         const std::string arg = argv[i];
 
         if (arg == "--help" || arg == "-h") {
+            if (api == command && PrintSubcommands(command)) {
+                return 0;
+            }
             PrintUsage(api);
 
             return 0;
@@ -111,6 +149,18 @@ int main(int argc, char **argv) {
             // the symlinks the build creates.
             for (std::size_t i = 0; i < kApiNameCount; i++) {
                 std::cout << kApiNames[i] << "\n";
+            }
+
+            return 0;
+        }
+        if (arg == "--commands-full") {
+            // `<command><TAB><subcommand><TAB><api>` for every entry, including the
+            // subcommand variants. The Vyzorix CLI uses this to show the exact
+            // invocation (e.g. `bt state`) and to map `name sub` to its wire API, so
+            // a bare `bt` is not offered as if it were a command.
+            for (std::size_t i = 0; i < kCommandCount; i++) {
+                std::cout << kCommands[i].name << "\t" << kCommands[i].subcommand << "\t"
+                          << kCommands[i].api << "\n";
             }
 
             return 0;
@@ -170,6 +220,11 @@ int main(int argc, char **argv) {
     // An unknown name is refused before connecting: a typo should not open a socket
     // and fail at the far end with a less useful message.
     if (!IsKnownApi(api.c_str())) {
+        // A bare command that only exists with a subcommand (`usb`, `bt`, ...) is
+        // the common case here: show the formats, not the raw API names.
+        if (api == command && PrintSubcommands(command)) {
+            return 2;
+        }
         std::cerr << "android-bin: unknown api '" << api << "'\n";
         std::cerr << "known apis:";
         for (std::size_t i = 0; i < kApiNameCount; i++) {
@@ -192,7 +247,8 @@ int main(int argc, char **argv) {
 
         return 0;
     } catch (const std::exception &e) {
-        std::cerr << api << ": " << e.what() << "\n";
+        const std::string label = IsCommandName(command) ? command : api;
+        std::cerr << label << ": " << e.what() << "\n";
 
         return 1;
     }

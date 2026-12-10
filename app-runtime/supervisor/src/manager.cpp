@@ -4,9 +4,12 @@
 
 #include "vyzorix/app_log_rotation.h"
 #include "vyzorix/app_meta_store.h"
+#include "vyzorix/vyzorix_json.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 
 namespace vsup {
 namespace {
@@ -46,6 +49,8 @@ Manager::Manager(vapps::Registry registry, std::string registryPath, std::string
     // than on the first expose: an operator looking at the layout should see `meta/`
     // beside `logs/` from the start.
     vmeta::EnsureDir(metaDir_);
+    vmeta::EnsureDir(metaDir_ + "/events");
+    LoadEvents();
 }
 
 std::string Manager::LogPathFor(const std::string &name) const {
@@ -111,12 +116,12 @@ std::vector<std::string> Manager::RunningNames() {
 void Manager::StartAutostart() {
     for (const vapps::App &app : registry_.apps()) {
         if (app.autostart) {
-            Start(app.name);
+            Start(app.name, true);
         }
     }
 }
 
-bool Manager::Start(const std::string &name) {
+bool Manager::Start(const std::string &name, bool explicitStart) {
     vapps::App *app = registry_.Find(name);
     if (app == nullptr) {
         return false;
@@ -129,6 +134,8 @@ bool Manager::Start(const std::string &name) {
     if (app->cmd.empty()) {
         return false;
     }
+
+    const bool wasTracked = failures_.count(name) > 0 || backoffUntil_.count(name) > 0;
 
     const int pid = host_->Spawn(app->cmd, app->dir, app->env, LogPathFor(name));
     if (pid <= 0) {
@@ -143,9 +150,17 @@ bool Manager::Start(const std::string &name) {
     running.startedAtMs = host_->NowMs();
     running_[name] = running;
 
+    if (explicitStart) {
+        restarts_[name] = 0;
+    } else if (wasTracked) {
+        restarts_[name] = restarts_[name] + 1;
+    }
+
     app->pid = pid;
     app->pidStartTicks = ticks;
     Persist();
+
+    RecordEvent(name, "app.started", explicitStart ? "user" : "supervisor", "", pid);
 
     return true;
 }
@@ -234,6 +249,8 @@ bool Manager::Stop(const std::string &name) {
         Persist();
     }
 
+    RecordEvent(name, "app.stopped", "user", "");
+
     return true;
 }
 
@@ -241,6 +258,8 @@ bool Manager::Restart(const std::string &name) {
     if (registry_.Find(name) == nullptr) {
         return false;
     }
+
+    RecordEvent(name, "app.restarted", "user", "");
 
     Stop(name);
 
@@ -252,7 +271,7 @@ bool Manager::Restart(const std::string &name) {
         app->pidStartTicks = 0;
     }
 
-    return Start(name);
+    return Start(name, true);
 }
 
 bool Manager::Expose(const std::string &name, const std::string &bind, const std::string &token,
@@ -326,6 +345,8 @@ bool Manager::Expose(const std::string &name, const std::string &bind, const std
     meta.expose.token = token;
     vmeta::Save(metaDir_, meta);
 
+    RecordEvent(name, "app.exposed", "user", bind + " " + ExposedAddress(name), 0);
+
     return true;
 }
 
@@ -340,6 +361,10 @@ bool Manager::Unexpose(const std::string &name) {
     meta.name = name;
     meta.exposed = false;
     vmeta::Save(metaDir_, meta);
+
+    if (it != proxies_.end()) {
+        RecordEvent(name, "app.unexposed", "user", "", 0);
+    }
 
     return it != proxies_.end();
 }
@@ -411,12 +436,30 @@ void Manager::Poll() {
         // the backoff over. Without this a process that crashes once a day would
         // still climb the schedule.
         const bool healthy = (now - running.startedAtMs) >= kHealthyRunMs;
+        const int previousFailures = failures_[name];
 
         vapps::App *app = registry_.Find(name);
         const bool shouldRestart = app != nullptr && app->autostart;
 
-        const int failures = healthy ? 0 : failures_[name] + 1;
+        const int failures = healthy ? 0 : previousFailures + 1;
         failures_[name] = failures;
+
+        LastExit exit;
+        exit.present = true;
+        exit.kind = kind == ExitKind::Signaled ? "signaled" : "exited";
+        exit.code = code;
+        exit.atMs = now;
+        lastExit_[name] = exit;
+
+        if (kind == ExitKind::Exited && code == 0) {
+            RecordEvent(name, "app.exited", "supervisor", "", running.pid, exit.kind, code);
+        } else {
+            RecordEvent(name, "app.crashed", "supervisor", "", running.pid, exit.kind, code);
+        }
+
+        if (healthy && previousFailures > 0) {
+            RecordEvent(name, "app.recovered", "supervisor", "", 0);
+        }
 
         // Clear the pid record: the process is gone, and a stale pid in the
         // registry is exactly the thing that must never be acted on.
@@ -436,10 +479,13 @@ void Manager::Poll() {
             // Give up rather than spin. The operator sees it stopped in app-list,
             // which is honest; a silent infinite restart loop is not.
             backoffUntil_.erase(name);
+            RecordEvent(name, "app.failed", "supervisor", "failure cap reached", 0);
             continue;
         }
 
-        backoffUntil_[name] = now + BackoffMsFor(failures);
+        const std::int64_t nextStart = now + BackoffMsFor(failures);
+        backoffUntil_[name] = nextStart;
+        RecordEvent(name, "app.backoff", "supervisor", "", 0, "", 0, nextStart);
     }
 
     // Start anything whose backoff has elapsed.
@@ -452,10 +498,295 @@ void Manager::Poll() {
         const std::string name = it->first;
         it = backoffUntil_.erase(it);
 
+        RecordEvent(name, "app.recovered", "supervisor", "backoff elapsed", 0);
+
         // The count lives in failures_, which the reap above already advanced, so
         // the restart does not have to carry anything: the next crash reads it back.
         Start(name);
     }
+}
+
+// ---------------------------------------------------------------------------
+// App surface reads: status, events, env.
+// ---------------------------------------------------------------------------
+
+std::string Manager::EventsPathFor(const std::string &name) const {
+    return metaDir_ + "/events/" + name + ".jsonl";
+}
+
+void Manager::RecordEvent(const std::string &name, const std::string &type,
+                          const std::string &actor, const std::string &detail, int pid,
+                          const std::string &exitKind, int exitCode, std::int64_t nextStartMs) {
+    AppEvent event;
+    event.atMs = host_->NowMs();
+    event.id = "evt_" + std::to_string(event.atMs) + "_" + std::to_string(eventSeq_++);
+    event.type = type;
+    event.actor = actor;
+    event.detail = detail;
+    event.pid = pid;
+    event.exitKind = exitKind;
+    event.exitCode = exitCode;
+    event.nextStartMs = nextStartMs;
+
+    auto &ring = events_[name];
+    ring.push_back(event);
+    while (ring.size() > 500) {
+        ring.pop_front();
+    }
+
+    std::ofstream out(EventsPathFor(name), std::ios::app);
+    if (!out) {
+        return;
+    }
+
+    out << "{\"id\":\"" << vjson::Escape(event.id) << "\",\"app\":\"" << vjson::Escape(name)
+        << "\",\"type\":\"" << vjson::Escape(event.type) << "\",\"atMs\":" << event.atMs
+        << ",\"actor\":\"" << vjson::Escape(event.actor) << "\",\"pid\":" << event.pid
+        << ",\"exitKind\":\"" << vjson::Escape(event.exitKind)
+        << "\",\"exitCode\":" << event.exitCode << ",\"nextStartMs\":" << event.nextStartMs
+        << ",\"detail\":\"" << vjson::Escape(event.detail) << "\"}\n";
+}
+
+void Manager::LoadEvents() {
+    for (const vapps::App &app : registry_.apps()) {
+        std::ifstream in(EventsPathFor(app.name));
+        if (!in) {
+            continue;
+        }
+
+        std::deque<AppEvent> ring;
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty()) {
+                continue;
+            }
+
+            try {
+                const vjson::Value value = vjson::Parse(line);
+                AppEvent event;
+                if (const vjson::Value *v = value.Find("id"); v != nullptr && v->IsString())
+                    event.id = v->string;
+                if (const vjson::Value *v = value.Find("type"); v != nullptr && v->IsString())
+                    event.type = v->string;
+                if (const vjson::Value *v = value.Find("actor"); v != nullptr && v->IsString())
+                    event.actor = v->string;
+                if (const vjson::Value *v = value.Find("detail"); v != nullptr && v->IsString())
+                    event.detail = v->string;
+                if (const vjson::Value *v = value.Find("exitKind"); v != nullptr && v->IsString())
+                    event.exitKind = v->string;
+                if (const vjson::Value *v = value.Find("atMs"); v != nullptr)
+                    event.atMs = static_cast<std::int64_t>(v->number);
+                if (const vjson::Value *v = value.Find("pid"); v != nullptr)
+                    event.pid = static_cast<int>(v->number);
+                if (const vjson::Value *v = value.Find("exitCode"); v != nullptr)
+                    event.exitCode = static_cast<int>(v->number);
+                if (const vjson::Value *v = value.Find("nextStartMs"); v != nullptr)
+                    event.nextStartMs = static_cast<std::int64_t>(v->number);
+                ring.push_back(event);
+            } catch (const std::exception &) {
+                // A corrupt line is skipped; the timeline is diagnostics, not the
+                // registry, so one bad line must not stop the supervisor.
+            }
+        }
+
+        while (ring.size() > 500) {
+            ring.pop_front();
+        }
+        events_[app.name] = std::move(ring);
+    }
+}
+
+std::string Manager::StatusJson() {
+    const std::int64_t now = host_->NowMs();
+
+    std::string out = "{\"nowMs\":" + std::to_string(now) + ",\"apps\":[";
+    bool firstApp = true;
+
+    for (const vapps::App &app : registry_.apps()) {
+        if (!firstApp) out.push_back(',');
+        firstApp = false;
+
+        std::string state = "stopped";
+        int pid = 0;
+        std::int64_t startedAgo = 0;
+
+        if (IsRunning(app.name)) {
+            state = "running";
+            const auto it = running_.find(app.name);
+            if (it != running_.end()) {
+                pid = it->second.pid;
+                startedAgo = now - it->second.startedAtMs;
+            }
+        } else if (backoffUntil_.count(app.name) > 0) {
+            state = "backoff";
+        } else if (failures_.count(app.name) > 0 && failures_[app.name] > kMaxFailures) {
+            state = "failed";
+        }
+
+        std::int64_t nextStartIn = 0;
+        const auto backoff = backoffUntil_.find(app.name);
+        if (backoff != backoffUntil_.end()) {
+            nextStartIn = std::max<std::int64_t>(0, backoff->second - now);
+        }
+
+        vmeta::AppMeta meta;
+        bool exposed = false;
+        std::string bind;
+        try {
+            meta = vmeta::Load(metaDir_, app.name);
+            exposed = meta.exposed;
+            bind = meta.expose.bind;
+        } catch (const std::exception &) {
+            // A corrupt meta file reads as not exposed; the timeline and the app
+            // state are still useful.
+        }
+
+        const bool tokenRequired = exposed && !bind.empty() && bind != "127.0.0.1" && bind != "::1";
+        const std::string address = exposed ? ExposedAddress(app.name) : std::string();
+
+        out += "{\"name\":\"" + vjson::Escape(app.name) + "\",\"state\":\"" + state +
+               "\",\"pid\":" + std::to_string(pid) +
+               ",\"startedAgoMs\":" + std::to_string(startedAgo) + ",\"restarts\":" +
+               std::to_string(restarts_.count(app.name) ? restarts_[app.name] : 0) +
+               ",\"port\":" + std::to_string(app.port) +
+               ",\"autostart\":" + (app.autostart ? "true" : "false") +
+               ",\"nextStartInMs\":" + std::to_string(nextStartIn) + ",\"lastExit\":";
+
+        const auto last = lastExit_.find(app.name);
+        if (last == lastExit_.end() || !last->second.present) {
+            out += "null";
+        } else {
+            out += "{\"kind\":\"" + vjson::Escape(last->second.kind) +
+                   "\",\"code\":" + std::to_string(last->second.code) +
+                   ",\"atMs\":" + std::to_string(last->second.atMs) + "}";
+        }
+
+        out += ",\"exposure\":{\"mode\":\"" + std::string(exposed ? "exposed" : "not_exposed") +
+               "\",\"bind\":\"" + vjson::Escape(bind) + "\",\"address\":\"" +
+               vjson::Escape(address) +
+               "\",\"tokenRequired\":" + (tokenRequired ? "true" : "false") + "}}";
+    }
+
+    out += "]}";
+
+    return out;
+}
+
+std::string Manager::EventsJson(const std::string &name, int limit, const std::string &before) {
+    if (limit <= 0) limit = 50;
+    if (limit > 200) limit = 200;
+
+    const std::int64_t now = host_->NowMs();
+    const auto it = events_.find(name);
+    if (it == events_.end()) {
+        return "{\"nowMs\":" + std::to_string(now) + ",\"app\":\"" + vjson::Escape(name) +
+               "\",\"events\":[],\"nextBefore\":\"\",\"truncated\":false}";
+    }
+
+    bool cursorFound = before.empty();
+    if (!before.empty()) {
+        for (const AppEvent &event : it->second) {
+            if (event.id == before) {
+                cursorFound = true;
+                break;
+            }
+        }
+    }
+    // An unknown cursor starts from the newest event rather than returning nothing:
+    // a client that lost its cursor should still see a timeline.
+    bool collecting = cursorFound ? before.empty() : true;
+
+    std::string events = "";
+    int count = 0;
+    bool truncated = false;
+    std::string lastId;
+
+    for (auto rit = it->second.rbegin(); rit != it->second.rend(); ++rit) {
+        if (!collecting) {
+            if (rit->id == before) {
+                collecting = true;
+            }
+            continue;
+        }
+        if (count >= limit) {
+            truncated = true;
+            break;
+        }
+        if (count > 0) events.push_back(',');
+        count++;
+        lastId = rit->id;
+
+        events += "{\"id\":\"" + vjson::Escape(rit->id) + "\",\"app\":\"" + vjson::Escape(name) +
+                  "\",\"type\":\"" + vjson::Escape(rit->type) +
+                  "\",\"atMs\":" + std::to_string(rit->atMs) + ",\"actor\":\"" +
+                  vjson::Escape(rit->actor) + "\",\"pid\":" + std::to_string(rit->pid) +
+                  ",\"exitKind\":\"" + vjson::Escape(rit->exitKind) +
+                  "\",\"exitCode\":" + std::to_string(rit->exitCode) +
+                  ",\"nextStartMs\":" + std::to_string(rit->nextStartMs) + ",\"detail\":\"" +
+                  vjson::Escape(rit->detail) + "\"}";
+    }
+
+    return "{\"nowMs\":" + std::to_string(now) + ",\"app\":\"" + vjson::Escape(name) +
+           "\",\"events\":[" + events + "],\"nextBefore\":\"" + vjson::Escape(lastId) +
+           "\",\"truncated\":" + (truncated ? "true" : "false") + "}";
+}
+
+std::string Manager::EnvJson(const std::string &name) {
+    const vapps::App *app = registry_.Find(name);
+    if (app == nullptr) {
+        return "{\"error\":\"app_not_found\"}";
+    }
+
+    std::string env = "{";
+    bool first = true;
+    for (const auto &entry : app->env) {
+        if (!first) env.push_back(',');
+        first = false;
+        env += "\"" + vjson::Escape(entry.first) + "\":\"" + vjson::Escape(entry.second) + "\"";
+    }
+    env += "}";
+
+    std::string secrets = "[";
+    bool firstSecret = true;
+    std::ifstream in(app->dir + "/.env");
+    if (in) {
+        std::string line;
+        while (std::getline(in, line)) {
+            const std::size_t equals = line.find('=');
+            if (equals == std::string::npos) {
+                continue;
+            }
+            std::string key = line.substr(0, equals);
+            const std::size_t start = key.find_first_not_of(" \t");
+            const std::size_t end = key.find_last_not_of(" \t");
+            if (start == std::string::npos) {
+                continue;
+            }
+            key = key.substr(start, end - start + 1);
+            if (key.empty() || key[0] == '#') {
+                continue;
+            }
+            if (!firstSecret) secrets.push_back(',');
+            firstSecret = false;
+            secrets += "\"" + vjson::Escape(key) + "\"";
+        }
+    }
+    secrets += "]";
+
+    return "{\"env\":" + env + ",\"secrets\":" + secrets + "}";
+}
+
+bool Manager::SetEnv(const std::string &name, const std::map<std::string, std::string> &env) {
+    vapps::App *app = registry_.Find(name);
+    if (app == nullptr) {
+        return false;
+    }
+
+    app->env = env;
+    Persist();
+    RecordEvent(name, "app.env_changed", "user", "", 0);
+
+    return true;
 }
 
 } // namespace vsup

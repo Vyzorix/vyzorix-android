@@ -115,6 +115,20 @@ manifest stayed a stub while the script reported success. Override with
 
 The manifest carries the SHA-256, so a device refuses an APK that does not match it.
 
+## Console-pushed assets are a different path
+
+The OTA flow above replaces the agent itself. The console's **Assets** page also
+pushes *other* artifacts — the container rootfs, the CLI, the ADB client, Docker, gVisor
+and the builder — to a device. (VFD is a working template, not an installed asset.) It shares the download/verify machinery:
+`UpdateClient.downloadAsset` delegates to the same `downloadVerified` (Range resume,
+whole-percent progress, checksum). It does not share the agent-install step: an asset
+lands in the container and the device reports each stage through
+`AssetInstallNotification` (id 4), while the APK still needs the user's install tap.
+
+The device reports its installed set to `POST /v1/device/{imei}/assets` on every
+connection and after each install; the server stores it per device. The full design is
+in the server repo's `DOCUMENTATION/ASSETS_AND_INSTALLS.md`.
+
 ## Where the release lives (read this before wiring a device to GitHub)
 
 The APK release is in the **public** `VinnsEdesigner/gz-_ASSETS` repo:

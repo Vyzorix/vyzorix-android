@@ -34,9 +34,11 @@ import com.vyzorix.container.runtime.RuntimeSettingsStore
  *
  * ## Restart
  *
- * The setting is stored, not applied: a shell already open keeps its runtime, and the
- * next one uses the new one. `restartRequired` says so rather than the API restarting
- * the container behind the caller's back.
+ * The setting is stored, not applied: the supervisor and every shell are pinned to the
+ * rootfs chosen at service start, so the file manager and the shell cannot disagree
+ * about which tree they are on. `restartRequired` says so rather than the API
+ * restarting the container behind the caller's back; the new runtime takes effect on
+ * the next service start.
  *
  * No runtime permission.
  */

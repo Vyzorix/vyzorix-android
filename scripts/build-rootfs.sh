@@ -93,25 +93,28 @@ CONTAINER_PACKAGES=(
   docker.io podman
 )
 
-# gVisor's runsc, pinned by release and verified by the release's own SHA256SUMS.
+# gVisor's runsc, from the patched fork (VinnsEdesigner/gvisor).
 #
-# Not from Debian: gVisor is not packaged there. Not "latest" either — a rootfs that
-# changes behaviour because upstream published overnight is not reproducible, and the
-# checksum below would silently stop matching.
-RUNSC_VERSION="release-20261123.2"
+# Upstream gVisor fails on Android: it opens /proc/self/uid_map to decide whether the
+# gofer needs host RPCs, and Android does not mount it, so every sandbox dies with
+# "failed to open /proc/self/uid_map". The fork treats an absent uid_map as the
+# identity mapping. It is published as `runsc-<abi>.tar.gz` beside the other runtime
+# assets, so the tier and the on-demand asset carry the same binary.
+RUNSC_VERSION="patched-fcbe928"
+RUNSC_ASSET_BASE_URL="https://github.com/VinnsEdesigner/gz-_ASSETS/releases/latest/download"
 
-# Debian architecture -> the name gVisor uses in its asset filenames.
+# Debian architecture -> the patched asset's ABI name.
 declare -A RUNSC_ASSET_ARCH=(
   [amd64]="x86_64"
-  [arm64]="aarch64"
+  [arm64]="arm64"
 )
 
-# From SHA256SUMS in that release. armhf is absent on purpose: gVisor publishes only
-# x86_64 and aarch64, so a 32-bit ARM device gets the tier without a runtime and the
-# probe reports it as not installed.
+# The patched asset checksums (SHA256SUMS in the runtime-assets release). armhf is
+# absent on purpose: the fork publishes only x86_64 and arm64, so a 32-bit ARM device
+# gets the tier without a runtime and the probe reports it as not installed.
 declare -A RUNSC_SHA256=(
-  [amd64]="476ad90adc3eb66c825fda773a862510d521bbd06e750329c8367776abe29860"
-  [arm64]="ddf892c1343e4e9d9e52ddacc6b1df31d8101b4f4d858914b250f34ab2dabfc3"
+  [amd64]="ad3d75f851ac65929f523d9413697293f54f814120fbe1ac2f04b0068c4c07d0"
+  [arm64]="eb2e061fb9422e4eb8107976470c20c3df6102fc2ee90376e688f96ed757a922"
 )
 
 # Where runsc lives inside the rootfs.
@@ -169,6 +172,13 @@ install_container_packages() {
     sudo cp "$qemu" "${dir}/usr/bin/"
   fi
 
+  # binfmt may be unavailable in a sandbox; run the foreign arch's binaries through
+  # qemu explicitly rather than relying on the kernel handler.
+  local qemu_name=""
+  [[ -n "$qemu" ]] && qemu_name="$(basename "$qemu")"
+  local -a run=()
+  [[ -n "$qemu_name" ]] && run=("/usr/bin/${qemu_name}")
+
   # A resolv.conf that resolves, restored to the empty bind target afterwards.
   sudo cp /etc/resolv.conf "${dir}/etc/resolv.conf"
 
@@ -179,11 +189,11 @@ install_container_packages() {
   sudo mount -t sysfs sysfs "${dir}/sys" 2>/dev/null \
     || log "sysfs not mountable here; continuing without it"
   log "installing ${CONTAINER_PACKAGES[*]} in ${DEB_ARCH} chroot"
-  sudo chroot "${dir}" /usr/bin/env -i \
+  sudo chroot "${dir}" "${run[@]}" /usr/bin/env -i \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     DEBIAN_FRONTEND=noninteractive \
     /usr/bin/apt-get update
-  sudo chroot "${dir}" /usr/bin/env -i \
+  sudo chroot "${dir}" "${run[@]}" /usr/bin/env -i \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     DEBIAN_FRONTEND=noninteractive \
     /usr/bin/apt-get install -y --no-install-recommends "${CONTAINER_PACKAGES[@]}"
@@ -211,16 +221,20 @@ install_runsc() {
     return 0
   fi
 
-  local url="https://github.com/google/gvisor/releases/download/${RUNSC_VERSION}/gvisor-${asset}.tar.bz2"
-  local tmp="${WORK}/gvisor-${asset}.tar.bz2"
+  local url="${RUNSC_ASSET_BASE_URL}/runsc-${asset}.tar.gz"
+  local tmp="${WORK}/runsc-${asset}.tar.gz"
 
   log "runsc: ${RUNSC_VERSION} (${asset})"
   curl -fsSL --retry 3 -o "${tmp}" "${url}"
   echo "${sha}  ${tmp}" | sha256sum -c - >/dev/null
 
+  # The asset is rooted at `usr/lib/vyzorix/runsc` (runsc + gvisor-bin), so it
+  # extracts straight into the staged rootfs.
   sudo mkdir -p "${dir}${RUNSC_IN_ROOTFS}"
-  sudo tar -xjf "${tmp}" -C "${dir}${RUNSC_IN_ROOTFS}" runsc containerd-shim-runsc-v1 gvisor-bin
-  sudo chmod 0755 "${dir}${RUNSC_IN_ROOTFS}/runsc"
+  sudo tar -xzf "${tmp}" -C "${dir}"
+  # The archive is root-owned after a root extraction; the container runs as the
+  # app uid and must be able to traverse into it.
+  sudo chmod -R a+rX "${dir}${RUNSC_IN_ROOTFS}"
 
   if [ ! -x "${dir}${RUNSC_IN_ROOTFS}/runsc" ]; then
     echo "build-rootfs: runsc did not land at ${RUNSC_IN_ROOTFS}/runsc" >&2
@@ -238,6 +252,22 @@ build_tarball() {
   local dir="${WORK}/${name}"
 
   log "debootstrap ${name} (${DEB_ARCH}, ${SUITE}, ${#packages[@]} extra packages)"
+  # A foreign arch needs --foreign plus a qemu-run second stage unless binfmt_misc
+  # has a handler. A sandbox usually cannot register one, so do it explicitly.
+  local -a foreign=()
+  local qemu_bin=""
+  case "$DEB_ARCH" in
+    arm64) qemu_bin="/usr/bin/qemu-aarch64-static" ;;
+    armhf) qemu_bin="/usr/bin/qemu-arm-static" ;;
+  esac
+  if [[ -n "$qemu_bin" ]]; then
+    if [[ ! -x "$qemu_bin" ]]; then
+      echo "build-rootfs: ${qemu_bin} is required for ${DEB_ARCH}" >&2
+      exit 1
+    fi
+    foreign=(--foreign)
+  fi
+
   # --variant=minbase gives a minimal but apt-capable base. --components=main only:
   # contrib/non-free would pull in firmware we neither need nor can redistribute.
   sudo debootstrap \
@@ -246,7 +276,13 @@ build_tarball() {
     --components=main \
     --include="$(IFS=,; echo "${packages[*]}")" \
     --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
+    "${foreign[@]}" \
     "${SUITE}" "${dir}" "${MIRROR}"
+
+  if [[ -n "$qemu_bin" ]]; then
+    sudo cp "$qemu_bin" "${dir}/usr/bin/"
+    sudo chroot "${dir}" "/usr/bin/$(basename "$qemu_bin")" /bin/sh /debootstrap/debootstrap --second-stage
+  fi
 
   if [[ "${WITH_RUNSC}" == 1 ]]; then
     install_runsc "${dir}"
@@ -407,6 +443,12 @@ log "checksums"
   produced=()
   for tier in core extended container; do
     f="debian-${tier}-${ARCH}.tar.gz"
+    [ -f "${f}" ] && produced+=("${f}")
+  done
+  # The on-demand runtime assets are published from this directory too. Including
+  # them here makes the app build's RUNSC_SHA256 / DOCKER_SHA256 / ADB_SHA256 resolve
+  # from the same SHA256SUMS the release carries.
+  for f in runsc-*.tar.gz docker-*.tar.gz adb-*.tar.gz; do
     [ -f "${f}" ] && produced+=("${f}")
   done
   if [ ${#produced[@]} -eq 0 ]; then

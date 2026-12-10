@@ -157,6 +157,7 @@ object RunscLauncher {
         args: List<String>,
         env: List<String>,
         workingDir: String,
+        binds: List<String> = emptyList(),
     ): JSONObject {
         val mounts =
             JSONArray()
@@ -178,6 +179,19 @@ object RunscLauncher {
                         "relatime",
                     ),
                 )
+
+        // The proot bind set, so the sandbox presents the same tree the supervisor
+        // (and therefore the file manager) sees. `/dev`, `/proc` and `/sys` are the
+        // runtime's own mounts and are skipped; everything else is the container's
+        // data and configuration.
+        for (bind in bindMounts(binds)) {
+            val options =
+                buildList {
+                    add(if (bind.recursive) "rbind" else "bind")
+                    add(if (bind.readOnly) "ro" else "rw")
+                }
+            mounts.put(mount("bind", bind.destination, bind.source, options[0], options[1]))
+        }
 
         return JSONObject()
             .put("ociVersion", "1.0.2")
@@ -231,12 +245,51 @@ object RunscLauncher {
     ): File {
         val dir = bundleDir(context).apply { mkdirs() }
         File(dir, "config.json").writeText(
-            ociSpec(ContainerTier.root(context).absolutePath, args, env, workingDir)
-                .toString(2),
+            ociSpec(
+                rootPath = ContainerTier.root(context).absolutePath,
+                args = args,
+                env = env,
+                workingDir = workingDir,
+                binds = ProotLauncher.binds(context),
+            ).toString(2),
         )
 
         return dir
     }
+
+    /**
+     * Translates proot's bind syntax (`host` or `host:container`) into OCI mounts.
+     *
+     * `/dev`, `/proc` and `/sys` are dropped: the runtime mounts its own, and binding
+     * the host's over them would either fail or hand the sandbox kernel interfaces it
+     * should not see. A directory is `rbind`; a single file (the bridge socket, DNS)
+     * is `bind`, because `rbind` on a file is not portable. The device's read-only
+     * trees under `/android` are mounted `ro`.
+     */
+    internal fun bindMounts(binds: List<String>): List<BindMount> =
+        binds.mapNotNull { entry ->
+            val separator = entry.indexOf(':')
+            val source = if (separator >= 0) entry.substring(0, separator) else entry
+            val destination = if (separator >= 0) entry.substring(separator + 1) else entry
+            if (destination in PSEUDO_BINDS) return@mapNotNull null
+
+            BindMount(
+                source = source,
+                destination = destination,
+                readOnly = destination == "/android" || destination.startsWith("/android/"),
+                recursive = File(source).isDirectory,
+            )
+        }
+
+    /** One bind mount, in the shape the conformance test compares. */
+    internal data class BindMount(
+        val source: String,
+        val destination: String,
+        val readOnly: Boolean,
+        val recursive: Boolean,
+    )
+
+    private val PSEUDO_BINDS = setOf("/dev", "/proc", "/sys")
 
     /**
      * The capabilities the sandbox's processes get.
@@ -355,8 +408,9 @@ object RunscLauncher {
     /**
      * The full request to run a login shell inside a gVisor sandbox.
      *
-     * The outer executable is still proot: it provides the filesystem view runsc needs
-     * to load, and nothing else about the call changes.
+     * runsc is exec'd natively. The sandbox root is the container tier (the same tree
+     * the proot supervisor uses when this runtime is in effect), and the proot bind
+     * list is mounted into it so both see one filesystem.
      */
     fun loginShellRequest(
         context: Context,

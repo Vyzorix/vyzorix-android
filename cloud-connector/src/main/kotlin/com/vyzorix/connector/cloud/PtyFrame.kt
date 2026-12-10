@@ -181,12 +181,12 @@ object PtyFrame {
         val body = raw.copyOfRange(HEADER_SIZE, HEADER_SIZE + length)
 
         // The frames that name a session carry the session header. The server's
-        // pty_device.go reads CLOSE with DecodeSessionData and treats ERROR as a raw
-        // string, so CLOSE is session-prefixed and ERROR is not — the decoder has to
-        // match, or a close arrives with an empty id and is unroutable.
+        // pty_device.go reads DATA, CLOSE and ERROR with DecodeSessionData, so all
+        // three are session-prefixed; an error without the header is unroutable and
+        // can only be logged.
         val (sessionId, payload) =
             when (type) {
-                TYPE_DATA, TYPE_OPEN, TYPE_RESIZE, TYPE_CLOSE -> {
+                TYPE_DATA, TYPE_OPEN, TYPE_RESIZE, TYPE_CLOSE, TYPE_ERROR -> {
                     val decoded = decodeSessionData(body)
                     decoded.first to decoded.second
                 }

@@ -3,6 +3,7 @@ package com.vyzorix.bridge
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * A capability granted to one spawned session.
@@ -16,11 +17,19 @@ class SessionToken internal constructor(
     val sessionId: String,
     val deviceId: String,
     val userId: String,
-    val apiAllowlist: Set<String>,
+    apiAllowlist: Set<String>,
     val expiresAtMs: Long,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val revoked = AtomicBoolean(false)
+    private val allowlistRef = AtomicReference(apiAllowlist)
+
+    /**
+     * The current scope. A reattach may carry a fresher resolution (a grant was
+     * added or revoked), so the scope is replaceable; the shell's environment is
+     * fixed at exec but what it may call is not.
+     */
+    val apiAllowlist: Set<String> get() = allowlistRef.get()
 
     val isRevoked: Boolean get() = revoked.get()
 
@@ -37,7 +46,11 @@ class SessionToken internal constructor(
      * or a token that was built wrong; treating it as a master key turns either
      * case into full access.
      */
-    fun permits(api: String): Boolean = api in apiAllowlist
+    fun permits(api: String): Boolean = api in allowlistRef.get()
+
+    internal fun updateScope(allowlist: Set<String>) {
+        allowlistRef.set(allowlist)
+    }
 
     /**
      * True when this token may act on [channel].
@@ -123,6 +136,25 @@ class SessionTokenRegistry(
         }
 
         return found
+    }
+
+    /**
+     * Replaces the scope of every live token for [sessionId]. Returns how many were
+     * updated. Used when a reattach carries a fresher identity so the running
+     * shell's bridge authority tracks the server's current decision.
+     */
+    fun updateScope(
+        sessionId: String,
+        apiAllowlist: Set<String>,
+    ): Int {
+        var updated = 0
+        for (token in byToken.values) {
+            if (token.sessionId != sessionId) continue
+            token.updateScope(apiAllowlist)
+            updated++
+        }
+
+        return updated
     }
 
     /** Revokes every token for a session and returns how many were removed. */

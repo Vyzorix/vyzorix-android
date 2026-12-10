@@ -121,7 +121,10 @@ class InstalledStateStore(
                 },
         )
 
-    /** Removes the file, so a device that lost its apps reports no state rather than a stale one. */
+    /**
+     * Removes the file, so a device that lost its apps reports no state rather than
+     * a stale one.
+     */
     fun clear(path: File) {
         path.delete()
     }

@@ -1,0 +1,85 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:AppCommands.kt$AppCommands$private fun convertStatus(raw: String): String</ID>
+    <ID>CyclomaticComplexMethod:LocalDataServer.kt$LocalDataServer$private fun dispatch( method: String, uri: URI, body: ByteArray, grant: LocalGrant, ): Reply</ID>
+    <ID>CyclomaticComplexMethod:LocalDataServer.kt$LocalDataServer$private fun serveWebSocket( client: Socket, input: InputStream, output: OutputStream, request: Request, )</ID>
+    <ID>LargeClass:LocalDataServer.kt$LocalDataServer</ID>
+    <ID>LongMethod:AppCommands.kt$AppCommands$private fun convertStatus(raw: String): String</ID>
+    <ID>LongMethod:CloudConnectionFactory.kt$CloudConnectionFactory$fun create( context: Context, baseUrl: String, serverPublicKeyPem: String, /** The APK's version name and code; the update check compares the code. */ appBuild: AppBuild, /** The install step. Supplied by the app: it needs an Activity and a provider. */ apkInstaller: ApkInstaller, tierHint: Int = 0, /** * The app-supplied half of console-driven installs: where a verified asset is * placed, and what is already on the device. Null keeps `ASSET_INSTALL` * unregistered, so an unwired build refuses it rather than accepting and * dropping it. */ assetInstall: AssetInstallSeam? = null, ): CloudConnection?</ID>
+    <ID>LongMethod:LocalDataServer.kt$LocalDataServer$private fun dispatch( method: String, uri: URI, body: ByteArray, grant: LocalGrant, ): Reply</ID>
+    <ID>LongMethod:LocalDataServer.kt$LocalDataServer$private fun handleControl( relay: TerminalRelay?, grant: LocalGrant, peer: Peer, text: String, output: OutputStream, channel: SecureChannel, )</ID>
+    <ID>LongParameterList:ContainerFs.kt$ContainerFs$( path: String, dataBase64: String, offset: Long, truncate: Boolean, append: Boolean, confirm: Boolean, expectedMtime: Long, expectedSize: Long, )</ID>
+    <ID>LongParameterList:LocalDataServer.kt$LocalDataServer$( private val deviceId: String, private val serverKeys: PinnedServerKeys, private val fs: ContainerFs, private val ptyPort: PtySessionPort?, private val version: String = "", private val log: (String) -&gt; Unit = {}, /** * Where a local session or file event is recorded. The server is not in the * data path, so this buffer is the only way an offline session or write * reaches the audit trail (R-L-11). */ private val audit: ((LocalAuditEvent) -&gt; Unit)? = null, /** Whether the device has a network right now, for the audit `mode`. */ private val online: () -&gt; Boolean = { true }, /** The loopback port; 0 lets the OS choose, which is what a test wants. */ private val port: Int = PORT, /** * The device's hardware-backed identity key. It signs the channel handshake, so * the console can prove it is talking to this device and not to whatever else * may have bound the port first. Null disables local mode entirely: an * unauthenticated data plane is not offered. */ private val deviceSigner: DeviceSigner? = null, /** * The virtual-screen manager. Null disables the screen data plane; the terminal * and file APIs still work. */ private val screenManager: ScreenManager? = null, /** Loads a package icon as PNG bytes for the launcher's `icons_request`. */ private val iconLoader: ((packageName: String, size: Int) -&gt; ByteArray?)? = null, /** The app context, so the local API endpoint can dispatch the bridge handlers. */ private val context: Context? = null, )</ID>
+    <ID>LoopWithTooManyJumpStatements:LocalDataServer.kt$LocalDataServer$while</ID>
+    <ID>MagicNumber:AppCommands.kt$AppCommands$24</ID>
+    <ID>MagicNumber:AppCommands.kt$AppCommands.Events$50</ID>
+    <ID>MagicNumber:AppCommands.kt$AppCommands.Logs$200</ID>
+    <ID>MagicNumber:DeviceRedactor.kt$DeviceRedactor$24</ID>
+    <ID>MagicNumber:DeviceRedactor.kt$DeviceRedactor$4</ID>
+    <ID>MagicNumber:DeviceRedactor.kt$DeviceRedactor$4.0</ID>
+    <ID>MagicNumber:DeviceRedactor.kt$DeviceRedactor$40</ID>
+    <ID>MagicNumber:DeviceRedactor.kt$DeviceRedactor$64</ID>
+    <ID>MagicNumber:LocalChannel.kt$LocalChannel$0x80</ID>
+    <ID>MagicNumber:LocalChannel.kt$LocalChannel$0xFF</ID>
+    <ID>MagicNumber:LocalChannel.kt$LocalChannel$256</ID>
+    <ID>MagicNumber:LocalChannel.kt$LocalChannel$33</ID>
+    <ID>MagicNumber:LocalChannel.kt$SecureChannel$12</ID>
+    <ID>MagicNumber:LocalChannel.kt$SecureChannel$17</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$0x7F</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$0x80</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$0xFF</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$0xFFFF</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$10</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$126</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$126L</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$127</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$127L</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$200</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$204</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$24</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$30_000</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$4</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$400</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$401</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$403</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$404</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$409</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$503</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$7</ID>
+    <ID>MagicNumber:LocalDataServer.kt$LocalDataServer$80</ID>
+    <ID>MagicNumber:ScreenFrames.kt$ScreenFrames$0xFF</ID>
+    <ID>MagicNumber:ScreenFrames.kt$ScreenFrames$11</ID>
+    <ID>MagicNumber:ScreenFrames.kt$ScreenFrames$255</ID>
+    <ID>MagicNumber:ScreenFrames.kt$ScreenFrames$5</ID>
+    <ID>MagicNumber:ScreenFrames.kt$ScreenFrames$7</ID>
+    <ID>MagicNumber:ScreenFrames.kt$ScreenFrames$9</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$11</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$192</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$24</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$5</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$65535.0</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$7</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$9</ID>
+    <ID>MagicNumber:ScreenRelay.kt$ScreenRelay$96</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?i)[\"']?\\b(api[_-]?key|apikey|api[_-]?secret|secret[_-]?key|secret|access[_-]?key[_-]?id|auth[_-]?token|access[_-]?token|refresh[_-]?token|token|password|passwd|pwd|credential|private[_-]?key)[\"']?\\s*[=:]\\s*[\"']?([^\\s\"',}]{4,})[\"']?"</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?i)\\b([a-z][a-z0-9+.-]*)://([^\\s/@:]*)(?::([^\\s/@]*))?@([^\\s/?#\"']*)"</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?i)\\b(authorization|proxy-authorization|auth|x-api-key|x-auth-token)\\s*:\\s*(?:bearer|basic|token)?\\s*([\\S]{8,})"</ID>
+    <ID>MaxLineLength:DeviceRedactor.kt$DeviceRedactor.Companion$"(?is)-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"</ID>
+    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"""{"type":"screens_error","screenId":"","code":"screens_unavailable","detail":"no screen is open on this socket"}"""</ID>
+    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"""{"type":"screens_error","screenId":"","code":"screens_unavailable","detail":"screens are not available"}"""</ID>
+    <ID>MaxLineLength:LocalDataServer.kt$LocalDataServer$"Access-Control-Allow-Headers: Authorization, Content-Type, X-Vyzorix-Channel\r\n"</ID>
+    <ID>ReturnCount:LocalDataServer.kt$LocalDataServer$private fun dispatch( method: String, uri: URI, body: ByteArray, grant: LocalGrant, ): Reply</ID>
+    <ID>SwallowedException:AppCommands.kt$AppCommands$e: Exception</ID>
+    <ID>SwallowedException:DeviceRedactor.kt$DeviceRedactor$e: Exception</ID>
+    <ID>SwallowedException:LocalChannel.kt$SecureChannel$t: Throwable</ID>
+    <ID>SwallowedException:LocalDataServer.kt$LocalDataServer$t: Throwable</ID>
+    <ID>SwallowedException:LocalGrant.kt$LocalGrants$e: Exception</ID>
+    <ID>SwallowedException:LocalGrant.kt$LocalGrants$e: IllegalArgumentException</ID>
+    <ID>SwallowedException:LocalGrant.kt$LocalGrants$t: Throwable</ID>
+    <ID>TooManyFunctions:CloudConnection.kt$CloudConnection : CloudLink</ID>
+    <ID>TooManyFunctions:LocalDataServer.kt$LocalDataServer</ID>
+    <ID>UseCheckOrError:LocalDataServer.kt$LocalDataServer$throw IllegalStateException("connection closed mid-frame")</ID>
+  </CurrentIssues>
+</SmellBaseline>

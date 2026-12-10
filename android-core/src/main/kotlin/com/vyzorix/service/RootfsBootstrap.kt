@@ -2,6 +2,7 @@ package com.vyzorix.service
 
 import android.content.Context
 import com.vyzorix.container.ContainerConfig
+import com.vyzorix.container.ProotLauncher
 import com.vyzorix.container.RootfsInstaller
 import com.vyzorix.container.VyzorixCliInstaller
 
@@ -87,6 +88,13 @@ object RootfsBootstrap {
      * marker check. Blocking I/O on a first install, so not the main thread.
      */
     fun ensureVyzorixCli(context: Context): Boolean {
+        // The overlay is the installed state. Checking it first makes a re-run
+        // idempotent even when the build's expected checksum changed or is empty:
+        // the supervisor binary already on disk is what the service needs.
+        if (ProotLauncher.hasSupervisor(context)) {
+            return true
+        }
+
         val config = ContainerConfig.get()
 
         return VyzorixCliInstaller(

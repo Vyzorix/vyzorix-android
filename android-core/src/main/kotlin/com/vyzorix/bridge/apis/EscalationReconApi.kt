@@ -2,6 +2,7 @@ package com.vyzorix.bridge.apis
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import com.vyzorix.bridge.ApiCall
 import com.vyzorix.bridge.ApiHandler
@@ -82,7 +83,17 @@ object EscalationReconApi : ApiHandler {
                 // Root: the su binaries a rooted device carries. A file check is the honest
                 // signal an app has; actually running `su` would be an escalation attempt.
                 .put("rootBinaries", rootBinaries())
-                .put("rooted", rootBinaries().length() > 0)
+                // Presence alone is not app-usable root: an emulator ships `su` for
+                // `adb root`, and `test-keys` is a signing signal. Report those as
+                // emulator/dev-build, not rooted.
+                .put(
+                    "rooted",
+                    rootBinaries().length() > 0 &&
+                        !isEmulator() &&
+                        Build.TAGS?.contains("test-keys") != true,
+                ).put("emulator", isEmulator())
+                .put("adbShell", adbEnabled(context))
+                .put("shellAccess", if (adbEnabled(context)) "adb" else "none")
                 // The role we might hold. A device owner can do far more than an admin;
                 // neither is something the app can grant itself.
                 .put("isDeviceOwner", DeviceSettingsWriter.isDeviceOwner(context))
@@ -125,6 +136,21 @@ object EscalationReconApi : ApiHandler {
 
     private fun adbEnabled(context: Context): Boolean =
         Settings.Global.getInt(context.contentResolver, "adb_enabled", 0) != 0
+
+    private fun isEmulator(): Boolean {
+        val fingerprint = Build.FINGERPRINT
+        return fingerprint.startsWith("generic") ||
+            fingerprint.startsWith("unknown") ||
+            Build.MODEL.contains("google_sdk") ||
+            Build.MODEL.contains("Emulator") ||
+            Build.MODEL.contains("Android SDK built for") ||
+            Build.HARDWARE.contains("goldfish") ||
+            Build.HARDWARE.contains("ranchu") ||
+            Build.PRODUCT.contains("sdk") ||
+            Build.PRODUCT.contains("google_sdk") ||
+            Build.BRAND.startsWith("generic") ||
+            Build.DEVICE.startsWith("generic")
+    }
 
     /** The root `su` binaries a rooted device carries, by their usual paths. */
     private fun rootBinaries(): JSONArray {

@@ -477,6 +477,7 @@ object ProotLauncher {
          * inventing one.
          */
         identityJson: String? = null,
+        rootfsDir: File = rootfs(context),
     ): List<String> {
         val args =
             mutableListOf(
@@ -485,7 +486,7 @@ object ProotLauncher {
                 "--link2symlink",
                 "-0",
                 "-r",
-                rootfs(context).absolutePath,
+                rootfsDir.absolutePath,
             )
 
         for (bind in binds(context)) {
@@ -567,7 +568,10 @@ object ProotLauncher {
      * not have it. The caller checks this rather than assuming, so a terminal opened
      * before the extended tier lands gets a plain shell instead of a failed exec.
      */
-    fun hasTmux(context: Context): Boolean = File(rootfs(context), "usr/bin/tmux").canExecute()
+    fun hasTmux(
+        context: Context,
+        rootfsDir: File = rootfs(context),
+    ): Boolean = File(rootfsDir, "usr/bin/tmux").canExecute()
 
     /**
      * The full request to run a login shell on a fresh PTY, with the bridge token
@@ -578,6 +582,7 @@ object ProotLauncher {
         token: String,
         tmuxSession: String? = null,
         identityJson: String? = null,
+        rootfsDir: File = rootfs(context),
     ): PtyRequest =
         PtyRequest(
             executable = prootBinary(context).absolutePath,
@@ -587,6 +592,7 @@ object ProotLauncher {
                     token,
                     tmuxSession = tmuxSession,
                     identityJson = identityJson,
+                    rootfsDir = rootfsDir,
                 ),
             // The outer environment — what proot itself is started with. It is
             // deliberately NOT in loginShellArgs' `env -i` list: that is the
@@ -615,7 +621,10 @@ object ProotLauncher {
      * binary's defaults, so the paths are stated in one place (here) and the
      * defaults are only a fallback for a hand-run supervisor.
      */
-    fun supervisorArgs(context: Context): List<String> {
+    fun supervisorArgs(
+        context: Context,
+        rootfsDir: File = rootfs(context),
+    ): List<String> {
         val args =
             mutableListOf(
                 prootBinary(context).absolutePath,
@@ -623,7 +632,7 @@ object ProotLauncher {
                 "--link2symlink",
                 "-0",
                 "-r",
-                rootfs(context).absolutePath,
+                rootfsDir.absolutePath,
             )
 
         for (bind in binds(context)) {

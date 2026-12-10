@@ -1,8 +1,9 @@
 name: container-tier
 
-# Builds the opt-in container tier — docker, podman and gVisor's runsc — for all three
-# ABIs the app ships, proves the binaries inside each tarball actually execute, and
-# publishes the three assets with checksums.
+# Builds the opt-in container tier — docker, podman and the patched gVisor runsc
+# (VinnsEdesigner/gvisor) — for all three ABIs the app ships, proves the binaries
+# inside each tarball actually execute, and uploads them to the runtime-assets
+# release with merged checksums.
 #
 # This runs in CI rather than on a dev machine because two of the three ABIs are
 # foreign: debootstrap needs qemu-user-static plus a binfmt_misc handler to run
@@ -130,11 +131,13 @@ jobs:
           retention-days: 30
 
   publish:
-    name: publish — release with all three ABIs
+    name: publish — upload the tiers to the runtime-assets release
     needs: build
     if: ${{ inputs.publish || startsWith(github.ref, 'refs/tags/container-tier-') }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           pattern: container-tier-*
@@ -150,36 +153,31 @@ jobs:
               echo "missing debian-container-${abi}.tar.gz"; exit 1; }
           done
 
-      - name: Recompute checksums over the published files
-        run: |
-          cd dist
-          sha256sum debian-container-*.tar.gz > SHA256SUMS
-          cat SHA256SUMS
-
-      - name: Choose the tag
-        id: tag
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=container-tier-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish the release
+      # The app resolves every asset from ROOTFS_BASE_URL
+      # (releases/latest/download), so a per-build release is unreachable. Upload
+      # to the runtime-assets release and merge the checksums. ASSET_REPO_TOKEN is
+      # a PAT with contents:write on VinnsEdesigner/gz-_ASSETS; the workflow token
+      # is scoped to this repository only.
+      - name: Publish to the runtime-assets release
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.name }}
+          GH_TOKEN: ${{ secrets.ASSET_REPO_TOKEN }}
+          ASSET_REPO: VinnsEdesigner/gz-_ASSETS
         run: |
           set -euo pipefail
-          cat > notes.md <<'NOTES'
-          The opt-in container tier for the Vyzorix container: docker, podman and
-          gVisor's `runsc`, one tarball per Android ABI.
+          scripts/publish-assets.sh "$PWD/dist"
+          TAG="$(gh release view -R "$ASSET_REPO" --json tagName --jq .tagName)"
+          gh release edit "$TAG" -R "$ASSET_REPO" --notes-file - <<'NOTES'
+          The opt-in container tier for the Vyzorix container: docker, podman and the
+          **patched** gVisor `runsc` ([VinnsEdesigner/gvisor]), one tarball per Android ABI.
 
           | ABI | Debian arch | gVisor |
           |---|---|---|
-          | `arm64` | arm64 | yes |
-          | `armeabi-v7a` | armhf | **no** — gVisor publishes no 32-bit ARM build |
-          | `x86_64` | amd64 | yes |
+          | `arm64` | arm64 | patched fork |
+          | `armeabi-v7a` | armhf | **no** — the fork publishes no 32-bit ARM build |
+          | `x86_64` | amd64 | patched fork |
+
+          Upstream gVisor fails on Android: it reads `/proc/self/uid_map`, which Android
+          does not mount. The fork treats an absent uid_map as the identity mapping.
 
           `runsc` lands at `/usr/lib/vyzorix/runsc/runsc`, not `/usr/local/bin`: the
           overlay binds over `/usr/local`, so a binary there is present in the tarball
@@ -187,7 +185,3 @@ jobs:
 
           Verify against `SHA256SUMS` before extracting.
           NOTES
-          gh release create "$TAG" \
-            --title "Container tier: docker, podman, gVisor ($TAG)" \
-            --notes-file notes.md \
-            dist/debian-container-*.tar.gz dist/SHA256SUMS

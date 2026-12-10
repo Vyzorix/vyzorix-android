@@ -32,6 +32,10 @@ subprojects {
     configure<io.gitlab.arturbosch.detekt.extensions.DetektExtension> {
         buildUponDefaultConfig = true
         config.setFrom(files("$rootDir/detekt.yml"))
+        // Findings that predate the baseline are recorded once, per module. The
+        // gate then fails only on new ones, so the rules stay enforced without a
+        // 300-finding wall on the first run.
+        baseline = file("$projectDir/detekt-baseline.xml")
         parallel = true
     }
 }

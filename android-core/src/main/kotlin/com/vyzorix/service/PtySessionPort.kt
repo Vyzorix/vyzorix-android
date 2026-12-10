@@ -64,6 +64,29 @@ interface PtySessionPort {
      */
     fun close(sessionId: String)
 
+    /**
+     * Applies a fresher identity to an already-running session.
+     *
+     * A reattach can carry a new resolution (a grant changed). The shell's
+     * environment cannot change after exec, but the bridge token's scope can:
+     * this makes what the running shell may call match the server's current
+     * decision. The default is a no-op for a port that issues no tokens.
+     */
+    fun refreshIdentity(
+        sessionId: String,
+        identity: SessionIdentity?,
+    ) {
+    }
+
+    /**
+     * Stops delivering this transport's output without closing the shell.
+     *
+     * A local transport that attaches to a shell another transport opened uses this
+     * when its socket closes, so the reader does not keep a dead consumer.
+     */
+    fun detach(sessionId: String) {
+    }
+
     /** True when the session is live, so the relay can skip work for a dead one. */
     fun isOpen(sessionId: String): Boolean
 }

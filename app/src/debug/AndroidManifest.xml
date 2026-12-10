@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Debug only: lets adb start the agent service for live testing. Release
+         builds keep the service unexported. -->
+    <application>
+        <service
+            android:name="com.vyzorix.service.VyzorixForegroundService"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

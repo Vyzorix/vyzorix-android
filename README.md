@@ -112,7 +112,7 @@ scripts/install-toolchain.sh [--prefix DIR] [--skip STEP]... [--rootfs-abi ABI].
 |:--|:--|:--|
 | `jdk` | JDK 21 | Gradle/AGP 8.3.2 build the Kotlin. Copied into the prefix, not symlinked — the JVM it comes from is in the ephemeral root. |
 | `android-sdk` | cmdline-tools, platform 34, build-tools 34.0.0, NDK 26.3.11579264, CMake 3.22.1, platform-tools | Compiles `:android-core` (NDK/CMake) and `:app` (Kotlin). |
-| `emulator` | the emulator, `system-images;android-28;default;x86_64`, and the `x86test` AVD | Runs the instrumented suite. The image and AVD are the ones `AGENTS.md` prescribes. |
+| `emulator` | the emulator, `system-images;android-33;google_apis;x86_64`, and the `x86test` AVD | Runs the instrumented suite. The image and AVD are the ones `AGENTS.md` prescribes. |
 | `rootfs` | the Debian userspace tarballs, from the public release | The container's userspace. Verified against the release's own `SHA256SUMS`. |
 | `container-build` | `debootstrap`, `qemu-user-static`, `binfmt-support`, and the `binfmt_misc` handlers | Rebuilds a rootfs for **any** architecture (`scripts/build-rootfs.sh`). Cross-arch needs a registered `binfmt_misc` handler, not just qemu. |
 | `cross-compilers` | `gcc-aarch64-linux-gnu`, `gcc-arm-linux-gnueabihf` | Builds the Layer 3 supervisor / CLI wrappers for the Debian userspace. |

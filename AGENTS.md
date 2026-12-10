@@ -45,7 +45,7 @@ source /workspace/toolchain/env.sh    # then build
 
 That installs everything this repo needs: JDK 21, the Android SDK (platform 34,
 build-tools 34.0.0, NDK 26.3.11579264, CMake 3.22.1), the emulator and the
-`android-28;default;x86_64` image with the `x86test` AVD, the Debian rootfs
+`android-33;google_apis;x86_64` image with the `x86test` AVD, the Debian rootfs
 tarballs, `debootstrap` + `qemu-user-static` with the `binfmt_misc` handlers, and
 the ARM cross-compilers for Layer 3. It is re-runnable — each step is skipped when
 its artifact exists — and writes `<prefix>/env.sh`.
@@ -203,9 +203,9 @@ export ANDROID_HOME=/opt/android-sdk
 export PATH="$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator"
 
 # One-time: image + AVD.
-sdkmanager --sdk_root="$ANDROID_HOME" --install "system-images;android-28;default;x86_64" "emulator"
+sdkmanager --sdk_root="$ANDROID_HOME" --install "system-images;android-33;google_apis;x86_64" "emulator"
 echo "no" | avdmanager create avd -n x86test \
-  -k "system-images;android-28;default;x86_64" -d pixel --force
+  -k "system-images;android-33;google_apis;x86_64" -d pixel --force
 
 # Boot (background it; it is slow).
 emulator -avd x86test -no-window -no-audio -no-boot-anim \

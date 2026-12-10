@@ -741,7 +741,13 @@ class DeviceMetricsCollector(
     }
 
     private fun detectRoot(): Boolean {
-        if (Build.TAGS?.contains("test-keys") == true) return true
+        // An emulator ships a `su` for `adb root`, and `test-keys` is a build-signing
+        // signal. Neither means an app can obtain root, so neither is root here: the
+        // emulator is reported by `emulator`, and `su` presence on a real build is
+        // still evidence of an app-usable root.
+        if (isEmulator()) return false
+        if (Build.TAGS?.contains("test-keys") == true) return false
+
         val paths =
             listOf(
                 "/system/app/Superuser.apk",

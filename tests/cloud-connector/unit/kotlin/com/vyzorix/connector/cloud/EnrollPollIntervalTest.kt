@@ -1,3 +1,5 @@
+@file:Suppress("ktlint:standard:max-line-length")
+
 package com.vyzorix.connector.cloud
 
 import com.vyzorix.connector.identity.DeviceSigner

@@ -77,10 +77,15 @@ class TerminalRelay(
         @Volatile var detached: Boolean = false,
         /** When the session was detached, for the reap TTL. Zero while attached. */
         @Volatile var detachedAt: Long = 0,
+        /** When a reconnect reconciliation reaps this session if the server does not re-open it. */
+        @Volatile var reconcileAt: Long = 0,
         /** Output produced while detached, oldest first. Guarded by its own lock. */
         val pending: ArrayDeque<ByteArray> = ArrayDeque(),
         @Volatile var pendingBytes: Int = 0,
-    )
+    ) {
+        /** The identity this shell was opened with; used to refuse a cross-user reattach. */
+        @Volatile var identity: SessionIdentity? = null
+    }
 
     /** True when [sessionId] is live, attached or detached. */
     fun isOpen(sessionId: String): Boolean = sessions.containsKey(sessionId)
@@ -138,7 +143,7 @@ class TerminalRelay(
         val existing = sessions[frame.sessionId]
         if (existing != null) {
             if (!existing.closing) {
-                reattach(existing, size)
+                reattach(existing, size, identity)
             }
 
             return true
@@ -146,6 +151,7 @@ class TerminalRelay(
 
         val (rows, cols) = size ?: (defaultRows to defaultCols)
         val session = Session(frame.sessionId, rows, cols)
+        session.identity = identity
         // Register before opening so output that arrives immediately has a home; the
         // port's onOutput can fire from the reader thread as soon as it starts.
         sessions[frame.sessionId] = session
@@ -183,7 +189,26 @@ class TerminalRelay(
     private fun reattach(
         session: Session,
         size: Pair<Int, Int>?,
+        identity: SessionIdentity?,
     ) {
+        // The server already refuses a different user's OPEN, but the device is the
+        // enforcement point: never move a live shell to a different user.
+        if (identity != null &&
+            session.identity != null &&
+            session.identity?.user != identity.user
+        ) {
+            Log.w("TerminalRelay", "refusing reattach of ${session.id}: identity changed")
+            closeSession(session.id, "identity_changed")
+
+            return
+        }
+        if (identity != null) {
+            session.identity = identity
+            // Keep the running shell's bridge scope in step with the server's
+            // current resolution (a grant may have been added or revoked).
+            port.refreshIdentity(session.id, identity)
+        }
+
         if (size != null) {
             session.rows = size.first
             session.cols = size.second
@@ -194,6 +219,7 @@ class TerminalRelay(
             synchronized(session.pending) {
                 session.detached = false
                 session.detachedAt = 0
+                session.reconcileAt = 0
                 val flushed = session.pending.toList()
                 session.pending.clear()
                 session.pendingBytes = 0
@@ -343,6 +369,13 @@ class TerminalRelay(
 
         session.detached = true
         session.detachedAt = now()
+        port.detach(session.id)
+    }
+
+    /** Detaches one session, keeping its shell running for a later reattach. */
+    fun detachSession(sessionId: String) {
+        val session = sessions[sessionId] ?: return
+        if (!session.closing) detach(session)
     }
 
     /**
@@ -381,6 +414,45 @@ class TerminalRelay(
         return reaped
     }
 
+    /**
+     * Marks detached sessions for reconciliation after a server reconnect.
+     *
+     * The server is authoritative for which sessions exist: on reconnect it re-OPENs
+     * every session it still holds. A session it does not re-OPEN — because the
+     * server restarted, or its registry was rebuilt — is orphaned here: the shell is
+     * still running, but no browser can reach it and it counts against the device's
+     * session cap. [finishReconcile] closes those after [RECONCILE_GRACE_MS], long
+     * enough for the server's OPEN frames to arrive.
+     */
+    fun beginReconcile(graceMs: Long = RECONCILE_GRACE_MS): Int {
+        val until = now() + graceMs
+        var marked = 0
+
+        for (session in sessions.values) {
+            if (session.detached && !session.closing) {
+                session.reconcileAt = until
+                marked++
+            }
+        }
+
+        return marked
+    }
+
+    /** Closes detached sessions a reconnect did not re-open. See [beginReconcile]. */
+    fun finishReconcile(): Int {
+        val cutoff = now()
+        var reaped = 0
+
+        for (session in sessions.values.toList()) {
+            if (session.detached && session.reconcileAt != 0L && session.reconcileAt <= cutoff) {
+                closeSession(session.id, "server_reconcile")
+                reaped++
+            }
+        }
+
+        return reaped
+    }
+
     private fun sendClose(
         sessionId: String,
         exitCode: Int,
@@ -397,12 +469,11 @@ class TerminalRelay(
         sessionId: String,
         message: String,
     ) {
-        // The server reads an ERROR frame's payload as a raw detail string
-        // (`string(payload)` in pty_device.go), so this frame is deliberately NOT
-        // session-prefixed: prefixing it would make the server log the session id as
-        // part of the error text. The session id is logged on this side instead.
+        // Session-prefixed so the server can route the failure to the browser that
+        // owns the session instead of only logging it. pty_device.go decodes it the
+        // same way it decodes CLOSE.
         Log.w("TerminalRelay", "session $sessionId: $message")
-        sendFrame(PtyFrame.encode(PtyFrame.TYPE_ERROR, message.toByteArray()))
+        sendFrame(PtyFrame.encode(PtyFrame.TYPE_ERROR, message.toByteArray(), sessionId))
     }
 
     /** Reads a (rows, cols) pair from a resize-shaped payload, or null when absent. */
@@ -429,7 +500,12 @@ class TerminalRelay(
         if (payload.size < PtyFrame.RESIZE_PAYLOAD_SIZE) return null to null
 
         return try {
-            PtyFrame.decodeOpen(payload)
+            val (size, identity) = PtyFrame.decodeOpen(payload)
+            // A server-initiated reattach sends 0x0 for the size: it carries the
+            // identity but must keep whatever size the shell already had.
+            val effective = if (size.first > 0 && size.second > 0) size else null
+
+            effective to identity
         } catch (expected: PtyFrame.MalformedFrame) {
             // A malformed OPEN is not fatal to the session: the shell opens with a
             // default size and an unknown user.
@@ -451,6 +527,13 @@ class TerminalRelay(
          * socket is up but idle.
          */
         const val DETACHED_TTL_MS = 10 * 60 * 1000L
+
+        /**
+         * How long after a reconnect the relay waits for the server's OPEN frames
+         * before closing detached sessions it did not re-open. Two seconds covers a
+         * local socket round-trip without holding an orphaned shell for the full TTL.
+         */
+        const val RECONCILE_GRACE_MS = 2_000L
 
         /**
          * Output buffered per detached session, in bytes.

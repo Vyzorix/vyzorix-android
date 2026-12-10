@@ -9,9 +9,13 @@ import com.vyzorix.connector.cloud.EnrollmentClient
 import com.vyzorix.connector.cloud.NetworkMonitor
 import com.vyzorix.connector.command.AppCommands
 import com.vyzorix.connector.command.AppControlClient
+import com.vyzorix.connector.command.AssetInstallCommand
+import com.vyzorix.connector.command.AssetInstallHandler
 import com.vyzorix.connector.command.CommandDispatcher
 import com.vyzorix.connector.command.CommandExecutor
+import com.vyzorix.connector.command.DeviceRedactor
 import com.vyzorix.connector.command.DockerCommands
+import com.vyzorix.connector.command.LogsFetchCommand
 import com.vyzorix.connector.command.PresetCommands
 import com.vyzorix.connector.command.ShellCommands
 import com.vyzorix.connector.command.ShellExecExecutor
@@ -29,19 +33,30 @@ import com.vyzorix.connector.deploy.InstalledStateTarget
 import com.vyzorix.connector.identity.DeviceSigner
 import com.vyzorix.connector.identity.DeviceUuidStore
 import com.vyzorix.connector.identity.KeystoreDeviceIdentity
+import com.vyzorix.connector.local.LocalAuditQueue
+import com.vyzorix.connector.local.LocalAuditReporter
+import com.vyzorix.connector.local.LocalRevocationClient
 import com.vyzorix.connector.secret.HttpSecretTransport
 import com.vyzorix.connector.secret.SecretKey
 import com.vyzorix.connector.secret.SecretStore
 import com.vyzorix.connector.telemetry.DeviceTelemetrySource
 import com.vyzorix.connector.update.ApkInstaller
+import com.vyzorix.connector.update.AssetApplier
+import com.vyzorix.connector.update.AssetDownloader
+import com.vyzorix.connector.update.AssetInstallRunner
+import com.vyzorix.connector.update.AssetStateReporter
+import com.vyzorix.connector.update.InstalledAssetLookup
 import com.vyzorix.connector.update.UpdateChecker
 import com.vyzorix.connector.update.UpdateClient
 import com.vyzorix.container.PtyContainerExec
 import com.vyzorix.container.runtime.AdbShellProvisioner
+import com.vyzorix.service.AssetInstallNotification
+import com.vyzorix.service.AssetInstallStage
 import com.vyzorix.service.DeviceNotification
 import com.vyzorix.service.UpdateMarker
 import java.io.File
 import java.security.KeyStore
+import java.util.concurrent.Executors
 import okhttp3.OkHttpClient
 
 /**
@@ -66,12 +81,18 @@ object CloudConnectionFactory {
         context: Context,
         baseUrl: String,
         serverPublicKeyPem: String,
-        appVersion: String,
-        /** The build's versionCode; the update check compares the server's against it. */
-        appVersionCode: Int,
+        /** The APK's version name and code; the update check compares the code. */
+        appBuild: AppBuild,
         /** The install step. Supplied by the app: it needs an Activity and a provider. */
         apkInstaller: ApkInstaller,
         tierHint: Int = 0,
+        /**
+         * The app-supplied half of console-driven installs: where a verified asset is
+         * placed, and what is already on the device. Null keeps `ASSET_INSTALL`
+         * unregistered, so an unwired build refuses it rather than accepting and
+         * dropping it.
+         */
+        assetInstall: AssetInstallSeam? = null,
     ): CloudConnection? {
         if (baseUrl.isEmpty() || serverPublicKeyPem.isEmpty()) return null
 
@@ -99,14 +120,30 @@ object CloudConnectionFactory {
                 deviceIdProvider = { uuid },
             )
 
+        // One OTA client for both paths: the APK update and a console-pushed asset
+        // download are the same Range-resume, whole-percent, checksum-verified code.
+        val updateClient = UpdateClient(baseUrl = baseUrl, http = http, deviceId = { uuid })
+
+        // What this device has installed, reported to the server so the console can
+        // show per-device state. Null when the app supplied no asset seam.
+        val assetReporter = assetReporter(baseUrl, http, uuid, signer, assetInstall)
+
+        val assetRunner = assetRunner(context, updateClient, assetInstall, assetReporter)
+
+        // One queue, shared: the local data plane writes it and the reporter drains it.
+        // Two instances over the same file would each hold their own copy and the
+        // last writer would erase the other's events.
+        val localAudit = LocalAuditQueue(File(context.filesDir, LOCAL_AUDIT_FILE))
+
         return CloudConnection(
             CloudConnection.Deps(
                 context = context,
                 signer = signer,
                 uuid = uuid,
-                appVersion = appVersion,
+                appVersion = appBuild.version,
                 enrollmentClient = enrollmentClient,
                 configStore = ConfigStore(FileConfigStorage(context), ConfigVerifier(serverKeys)),
+                serverKeys = serverKeys,
                 wsClientFactory = { listener ->
                     DeviceWsClient(
                         baseUrl = baseUrl,
@@ -120,7 +157,14 @@ object CloudConnectionFactory {
                     CommandDispatcher(
                         deviceId = deviceId,
                         pinnedServerKeys = serverKeys,
-                        executors = commandExecutors(context),
+                        executors =
+                            commandExecutors(
+                                context,
+                                assetInstall =
+                                    assetRunner?.let { runner ->
+                                        AssetInstallHandler { request -> runner.start(request) }
+                                    },
+                            ),
                     )
                 },
                 notification = DeviceNotification(context),
@@ -141,16 +185,9 @@ object CloudConnectionFactory {
                 // this process knows an update was in flight.
                 updateChecker =
                     UpdateChecker(
-                        client =
-                            UpdateClient(
-                                baseUrl = baseUrl,
-                                http = http,
-                                // The report is keyed by device id; the uuid is known
-                                // here (it is the enrollment identity).
-                                deviceId = { uuid },
-                            ),
+                        client = updateClient,
                         installer = apkInstaller,
-                        currentVersionCode = appVersionCode,
+                        currentVersionCode = appBuild.versionCode,
                         stagingDir = File(context.filesDir, "updates"),
                         onProgress = { check, percent ->
                             DeviceNotification(context).downloadingUpdate(check.version, percent)
@@ -171,12 +208,32 @@ object CloudConnectionFactory {
                         onUpToDate = { DeviceNotification(context).clearInstall() },
                     ),
                 secretKeyPem = secretKey.publicKeyPem(),
+                assetInstall = assetRunner,
+                assetReporter = assetReporter,
                 deployApplier = deployApplier(context, baseUrl, http, uuid, signer, secretKey),
                 tierHint = tierHint,
                 // The notification's network line is only as good as this: a validated
                 // internet connection, read live, so "Connection stable" is not claimed
                 // over a captive-portal Wi-Fi that reaches nothing.
                 connectivityUp = { NetworkMonitor.isUp(context) },
+                // Local mode is the browser talking to this device's loopback port, so
+                // what happens there is buffered on disk and flushed on reconnect.
+                localAudit = localAudit,
+                localAuditReporter =
+                    LocalAuditReporter(
+                        baseUrl = baseUrl,
+                        http = http,
+                        deviceId = uuid,
+                        signer = DeviceRequestSigner(signer, uuid),
+                        queue = localAudit,
+                    ),
+                localRevocations =
+                    LocalRevocationClient(
+                        baseUrl = baseUrl,
+                        http = http,
+                        deviceId = uuid,
+                        signer = DeviceRequestSigner(signer, uuid),
+                    ),
             ),
         )
     }
@@ -240,6 +297,103 @@ object CloudConnectionFactory {
     private fun appControl(context: Context): AppControlClient =
         AppControlClient(File(context.filesDir, "$APPS_DIR/$SUPERVISOR_SOCKET"))
 
+    /** The APK's identity, as the connector reports and compares it. */
+    data class AppBuild(
+        val version: String,
+        val versionCode: Int,
+    )
+
+    /**
+     * The app-supplied half of a console-driven asset install.
+     *
+     * Grouped because the two travel together: the marker [applier] writes is the
+     * marker [installed] reads, and a caller that supplies one without the other has
+     * almost certainly made a wiring mistake.
+     */
+    data class AssetInstallSeam(
+        val applier: AssetApplier,
+        val installed: InstalledAssetLookup,
+    )
+
+    private fun assetReporter(
+        baseUrl: String,
+        http: OkHttpClient,
+        uuid: String,
+        signer: DeviceSigner,
+        seam: AssetInstallSeam?,
+    ): AssetStateReporter? {
+        if (seam == null) return null
+
+        return AssetStateReporter(
+            baseUrl = baseUrl,
+            http = http,
+            deviceId = uuid,
+            signer = DeviceRequestSigner(signer, uuid),
+            snapshot = { ASSET_KINDS.mapNotNull { seam.installed.installed(it) } },
+        )
+    }
+
+    private fun assetRunner(
+        context: Context,
+        updateClient: UpdateClient,
+        seam: AssetInstallSeam?,
+        reporter: AssetStateReporter?,
+    ): AssetInstallRunner? {
+        if (seam == null) return null
+
+        return AssetInstallRunner(
+            downloader = AssetDownloader(updateClient::downloadAsset),
+            applier = seam.applier,
+            installed = seam.installed,
+            stagingDir = File(context.filesDir, ASSET_STAGING_DIR),
+            executor =
+                Executors.newSingleThreadExecutor { runnable ->
+                    Thread(runnable, "vyzorix-asset-install").apply { isDaemon = true }
+                },
+            onState = { state ->
+                AssetInstallNotification(context).show(
+                    kind = state.request.kind,
+                    name = state.request.name,
+                    stage = state.stage,
+                    percent = state.percent,
+                    detail = state.detail,
+                )
+                // Report every stage except the per-tick download updates: the byte
+                // reporter already covers those. Stages change only a handful of times
+                // per install, so a short-lived thread per stage is cheap and keeps a
+                // slow network off the install worker.
+                if (state.stage != AssetInstallStage.DOWNLOADING) {
+                    Thread({
+                        updateClient.reportAssetStage(
+                            kind = state.request.kind,
+                            name = state.request.name,
+                            version = state.request.version,
+                            stage = state.stage.name,
+                            percent = state.percent,
+                            detail = state.detail,
+                        )
+                    }, "vyzorix-asset-progress").apply {
+                        isDaemon = true
+                        start()
+                    }
+                }
+            },
+            // Report on its own thread: the report is an HTTP call, and a device that
+            // is offline must not hold up the install worker.
+            onInstalled = { reportAsync(reporter) },
+        )
+    }
+
+    /** Sends the installed snapshot off the caller's thread. Best-effort. */
+    private fun reportAsync(reporter: AssetStateReporter?) {
+        if (reporter == null) return
+
+        Thread({ reporter.report() }, "vyzorix-asset-report").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     /**
      * The command types this device executes.
      *
@@ -247,7 +401,20 @@ object CloudConnectionFactory {
      * entry here is a command the server may dispatch, and a missing one is a
      * command the device reports failed rather than silently dropping.
      */
-    fun commandExecutors(context: Context): Map<String, CommandExecutor> =
+    fun commandExecutors(
+        context: Context,
+        assetInstall: AssetInstallHandler? = null,
+    ): Map<String, CommandExecutor> =
+        buildMap {
+            putAll(commandExecutorMap(context))
+            // Only registered when the app supplied a handler: an unwired build must
+            // report the command as unknown rather than accept and drop it.
+            if (assetInstall != null) {
+                put(AssetInstallCommand.NAME, AssetInstallCommand(assetInstall))
+            }
+        }
+
+    private fun commandExecutorMap(context: Context): Map<String, CommandExecutor> =
         mapOf(
             "SHELL_EXEC" to
                 ShellExecExecutor(
@@ -257,11 +424,39 @@ object CloudConnectionFactory {
                     adbArgv = { command -> AdbShellProvisioner.shellArgv(context, command) },
                     containerExec = PtyContainerExec(context),
                 ),
+            // Container stdout/stderr and logcat for the console Logs tab. The
+            // executor picks the adb shell for logcat and the container PTY for
+            // docker logs, because docker lives inside the container.
+            LogsFetchCommand.NAME to
+                LogsFetchCommand(
+                    broker = PtyBroker(),
+                    adbArgv = { command -> AdbShellProvisioner.shellArgv(context, command) },
+                    containerExec = PtyContainerExec(context),
+                ),
             // The Vyzorix CLI app lifecycle, reached over the supervisor's socket in
             // the container's `/home/apps` bind, which is `files/apps` on this side.
+            "APP_LIST" to AppCommands.List(appControl(context)),
+            "APP_LOGS" to
+                AppCommands.Logs(
+                    appControl(context),
+                    DeviceRedactor(File(context.filesDir, APPS_DIR)),
+                ),
+            "APP_EVENTS" to
+                AppCommands.Events(
+                    appControl(context),
+                    DeviceRedactor(File(context.filesDir, APPS_DIR)),
+                ),
+            "APP_ENV" to
+                AppCommands.Env(
+                    appControl(context),
+                    DeviceRedactor(File(context.filesDir, APPS_DIR)),
+                ),
+            "APP_ENV_SET" to AppCommands.SetEnv(appControl(context)),
             "APP_START" to AppCommands.Start(appControl(context)),
             "APP_STOP" to AppCommands.Stop(appControl(context)),
             "APP_RESTART" to AppCommands.Restart(appControl(context)),
+            "APP_EXPOSE" to AppCommands.Expose(appControl(context)),
+            "APP_UNEXPOSE" to AppCommands.Unexpose(appControl(context)),
             // Docker is provisioned from the server: the on-demand assets download,
             // install and configure the runtime, with no shell command on the device.
             "DOCKER_ENABLE" to DockerCommands.Enable(context),
@@ -286,6 +481,25 @@ object CloudConnectionFactory {
 
     /** Scratch space for downloads and unpacking, inside the app-storage directory. */
     private const val STAGING_DIR = ".deploy-staging"
+
+    /** Where a console-pushed asset is staged before it is verified and placed. */
+    private const val ASSET_STAGING_DIR = "asset-staging"
+
+    /** The on-disk buffer of local-mode audit events waiting for a flush. */
+    private const val LOCAL_AUDIT_FILE = "local-audit.jsonl"
+
+    /** The kinds a snapshot asks the app about, so a boot-installed asset is reported too. */
+    private val ASSET_KINDS =
+        listOf(
+            "apk",
+            "cli",
+            "adb",
+            "docker",
+            "runsc",
+            "rootfs-core",
+            "rootfs-extended",
+            "builder",
+        )
 
     /** Must match the supervisor's socket name inside that directory. */
     private const val SUPERVISOR_SOCKET = "supervisor.sock"

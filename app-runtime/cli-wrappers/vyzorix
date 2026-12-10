@@ -44,7 +44,7 @@ commands() {
   local f
   for f in "$here"/*; do
     [[ -L "$f" ]] || continue
-    local n; n="$(basename "$f")"
+    local n="${f##*/}"
     [[ "$n" == "vyzorix" || "$n" == "android-bin" || "$n" == "supervisor" ]] && continue
     case "$n" in
       app-*|android-bin|supervisor) : ;;
@@ -53,23 +53,49 @@ commands() {
   done | sort -u
 }
 
-# The session identity, as the server resolved it, from the environment the launcher
-# set. Read with python3 (in the container's core tier) so a value in the JSON can
-# never be evaluated as shell — it is data, and it is treated as data.
-#
-# Prints nothing when there is no session (a plain device shell), which every caller
-# reads as "unknown operator".
-identity_field() {
+# The session identity and the command→API catalog are each read once, lazily,
+# and cached. A bare `vyzorix` walks ~100 commands; spawning python3 and
+# android-bin for every one made the list crawl out a line at a time.
+declare -A IDENTITY=()
+declare -A ALLOWED_API=()
+declare -A API_BY_CMD=()
+declare -A TOP_API=()
+declare -A SUBS_OF=()
+IDENTITY_LOADED=0
+CATALOG_LOADED=0
+
+# Parses VYZORIX_SESSION once. python3 (in the container's core tier) keeps a JSON
+# value from ever being evaluated as shell: it is data, and it is treated as data.
+load_identity() {
+  (( IDENTITY_LOADED )) && return 0
+  IDENTITY_LOADED=1
   [[ -n "${VYZORIX_SESSION:-}" ]] || return 0
-  printf '%s' "$VYZORIX_SESSION" | python3 -c "
+
+  local key value
+  while IFS=$'\t' read -r key value; do
+    [[ -n "$key" ]] || continue
+    IDENTITY["$key"]="$value"
+  done < <(printf '%s' "$VYZORIX_SESSION" | python3 -c "
 import json, sys
 try:
     d = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
-v = d.get(sys.argv[1], '')
-print(v if not isinstance(v, list) else '\n'.join(v))
-" "$1" 2>/dev/null
+for k in ('name', 'roleLabel', 'orgName', 'email', 'user', 'expiresAt'):
+    print(str(k) + '\t' + str(d.get(k, '') or ''))
+allow = d.get('allowlist') or []
+print('allowlist\t' + ' '.join(str(a) for a in allow))
+" 2>/dev/null)
+
+  local api
+  for api in ${IDENTITY[allowlist]:-}; do
+    ALLOWED_API["$api"]=1
+  done
+}
+
+identity_field() {
+  load_identity
+  printf '%s' "${IDENTITY[$1]:-}"
 }
 
 # True when the session may call [api]. No session, or an empty allowlist, permits
@@ -79,14 +105,66 @@ allowed() {
   local api="$1"
   [[ -n "${VYZORIX_SESSION:-}" ]] || return 1
   [[ -n "$api" ]] || return 1
-  identity_field allowlist | grep -Fxq "$api"
+  load_identity
+  [[ -n "${ALLOWED_API[$api]:-}" ]]
 }
 
-# The API a command maps to, from the generated catalog. The command→API map is the
-# binary's, not this script's, so it cannot drift from what is installed.
+# Reads the generated command catalog once: every entry as
+# `name<TAB>subcommand<TAB>api`. It comes from the binary, not this script, so the
+# displayed formats and the scope check cannot drift from what is installed.
+load_catalog() {
+  (( CATALOG_LOADED )) && return 0
+  CATALOG_LOADED=1
+
+  # Split on tabs by hand: `read` collapses an empty field between two tabs,
+  # which is exactly the top-level entry (`name<TAB><TAB>api`).
+  local line cmd sub api rest
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    cmd="${line%%$'\t'*}"
+    rest="${line#*$'\t'}"
+    sub="${rest%%$'\t'*}"
+    api="${rest#*$'\t'}"
+    [[ -n "$cmd" && -n "$api" ]] || continue
+    if [[ -z "$sub" ]]; then
+      TOP_API["$cmd"]="$api"
+      API_BY_CMD["$cmd"]="$api"
+    else
+      API_BY_CMD["$cmd $sub"]="$api"
+      SUBS_OF["$cmd"]+="${SUBS_OF[$cmd]:+ }$sub"
+    fi
+  done < <("$here/android-bin" --api __catalog --commands-full 2>/dev/null)
+}
+
+# api_of <command> [subcommand] -> API_OF_RESULT. A bare command maps to its
+# top-level API; a subcommand maps to the API for that exact invocation.
 api_of() {
-  local cmd="$1"
-  "$here/android-bin" --api __catalog --commands 2>/dev/null | awk -F'\t' -v c="$cmd" '$1==c {print $2; exit}'
+  load_catalog
+  if [[ -n "${2:-}" ]]; then
+    API_OF_RESULT="${API_BY_CMD["$1 $2"]:-}"
+  else
+    API_OF_RESULT="${TOP_API[$1]:-}"
+  fi
+}
+
+# The wire API names, so a caller can use `vyzorix memory_info` as well as the
+# friendlier `vyzorix mem`. Commands are the product surface; the raw name is the
+# contract, and both resolve to the same handler.
+declare -A KNOWN_API=()
+APIS_LOADED=0
+load_apis() {
+  (( APIS_LOADED )) && return 0
+  APIS_LOADED=1
+
+  local api
+  while IFS= read -r api; do
+    [[ -n "$api" ]] && KNOWN_API["$api"]=1
+  done < <("$here/android-bin" --api __catalog --list 2>/dev/null)
+}
+
+is_known_api() {
+  load_apis
+  [[ -n "${KNOWN_API[$1]:-}" ]]
 }
 
 banner() {
@@ -95,21 +173,24 @@ banner() {
   printf '  %s────────────────────────────────────────%s\n' "$d" "$r" >&2
 }
 
-# The operator header: who the server says you are, and when the session ends. This
+# The user header: who the server says you are, and when the session ends. This
 # is what makes the terminal a session rather than an anonymous shell.
 whoami() {
+  # Preload in this shell: identity_field runs in $(...) subshells, so a lazy load
+  # there would re-parse the session once per field.
+  load_identity
   if [[ -z "${VYZORIX_SESSION:-}" ]]; then
-    printf '  %sunknown operator%s  %s(this shell carries no session; opened outside a cloud terminal)%s\n\n' \
+    printf '  %sunknown user%s  %s(this shell carries no session identity)%s\n\n' \
       "$b" "$r" "$d" "$r"
     return
   fi
 
-  local name role org email op exp
+  local name role org email user_id exp
   name="$(identity_field name)"; role="$(identity_field roleLabel)"
   org="$(identity_field orgName)"; email="$(identity_field email)"
-  op="$(identity_field operator)"; exp="$(identity_field expiresAt)"
+  user_id="$(identity_field user)"; exp="$(identity_field expiresAt)"
 
-  [[ -n "$name" ]] || name="$op"
+  [[ -n "$name" ]] || name="$user_id"
   printf '  %s%s%s' "$b" "${name:-unknown}" "$r"
   [[ -n "$role" ]] && printf '  %s·%s %s' "$d" "$r" "$role"
   printf '\n'
@@ -127,31 +208,59 @@ list_commands() {
   # is display only — a call is still refused by the bridge if the local token does
   # not permit it. With a session, only what the server granted is shown.
   local scoped=1
-  [[ -n "${VYZORIX_SESSION:-}" ]] || scoped=0
+  if [[ -n "${VYZORIX_SESSION:-}" ]]; then
+    # Preload both caches in this shell: api_of and allowed run inside $(...)
+    # subshells, so a lazy load there would re-run python3/android-bin per command.
+    load_identity
+    load_catalog
+  else
+    scoped=0
+  fi
 
   local g
   for g in Hardware Connectivity Telephony Apps Device System Other; do
     local -a allowed_members=() locked_members=()
-    local c api
+    local c api sub subs label permitted
     for c in "${all[@]}"; do
       [[ "$(group_of "$c")" == "$g" ]] || continue
+      # Show the exact invocations: a bare name only when it has a top-level API,
+      # plus `name sub1|sub2` for the subcommand forms. `bt` has no bare API, so it
+      # is shown as `bt state|ctrl` instead of offering a command that fails.
+      subs="${SUBS_OF[$c]:-}"
+      label="$c"
+      if [[ -n "$subs" ]]; then
+        label="$c ${subs// /|}"
+        [[ -n "${TOP_API[$c]:-}" ]] && label="$c  $label"
+      fi
       if ((scoped)); then
-        api="$(api_of "$c")"
-        if allowed "$api"; then allowed_members+=("$c"); else locked_members+=("$c"); fi
+        permitted=0
+        api_of "$c"; api="$API_OF_RESULT"
+        if [[ -n "$api" ]] && allowed "$api"; then permitted=1; fi
+        if ((permitted == 0)); then
+          for sub in $subs; do
+            api_of "$c" "$sub"; api="$API_OF_RESULT"
+            if [[ -n "$api" ]] && allowed "$api"; then permitted=1; break; fi
+          done
+        fi
+        if ((permitted)); then allowed_members+=("$label"); else locked_members+=("$label"); fi
       else
-        allowed_members+=("$c")
+        allowed_members+=("$label")
       fi
     done
-    # A group is shown when it has any command at all, so the operator sees the whole
+    # A group is shown when it has any command at all, so the user sees the whole
     # map — what they can run, and what exists but is out of scope. Hiding a locked
     # group would make the surface look smaller than it is.
     (( ${#allowed_members[@]} + ${#locked_members[@]} )) || continue
     printf '  %s%s%s\n' "$b" "$g" "$r"
     if ((${#allowed_members[@]})); then
-      printf '    %s\n' "$(printf '%s  ' "${allowed_members[@]}" | sed 's/  $//')"
+      local joined="" member
+      for member in "${allowed_members[@]}"; do joined+="$member  "; done
+      printf '    %s\n' "${joined%  }"
     fi
     if ((${#locked_members[@]})); then
-      printf '    %s%s%s\n' "$d" "$(printf '%s  ' "${locked_members[@]}" | sed 's/  $//')" "$r"
+      local joined="" member
+      for member in "${locked_members[@]}"; do joined+="$member  "; done
+      printf '    %s%s%s\n' "$d" "${joined%  }" "$r"
     fi
     printf '\n'
   done
@@ -162,7 +271,7 @@ usage() {
   whoami
   printf '  %sUsage%s\n' "$b" "$r"
   printf '    vyzorix                  %sthis list%s\n' "$d" "$r"
-  printf '    vyzorix <command> ...    %scall a command%s\n' "$d" "$r"
+  printf '    vyzorix <command> [sub]  %scall a command%s\n' "$d" "$r"
   printf '    vyzorix whoami           %swho the server says you are%s\n' "$d" "$r"
   printf '    vyzorix help <command>   %shelp for one command%s\n' "$d" "$r"
   printf '    vyzorix version\n\n'
@@ -174,22 +283,22 @@ usage() {
   list_commands
   printf '  %severy command prints JSON, and exits non-zero on failure.%s\n\n' "$d" "$r"
   printf '  %sDocker%s\n' "$b" "$r"
-  printf '    vyzorix container_runtime_set runtime=runsc docker=true\n'
+  printf '    vyzorix wruntime set runtime=runsc docker=true\n'
   printf '        %sinstall gVisor + the engine, and switch docker on%s\n' "$d" "$r"
-  printf '    vyzorix container_runtime\n'
+  printf '    vyzorix wruntime\n'
   printf '        %sprovisioning state and step (poll until it says ready)%s\n' "$d" "$r"
-  printf '    vyzorix container_runtime_set docker=false\n'
+  printf '    vyzorix wruntime set docker=false\n'
   printf '        %sswitch it off%s\n' "$d" "$r"
   printf '\n'
   printf '    %sEnabling downloads the pieces on demand (~90 MB), so nothing is bundled\n' "$d"
   printf '    in the app. When provisioning.state is "ready", open a new terminal and\n'
   printf '    run: docker ps   (DOCKER_HOST already points at the Docker API)%s\n\n' "$r"
   printf '  %sShell (tier 2)%s\n' "$b" "$r"
-  printf '    vyzorix adb_shell_set enabled=true code=123456\n'
+  printf '    vyzorix wdbg set enabled=true code=123456\n'
   printf '        %spair once with the code from Wireless debugging, then switch on%s\n' "$d" "$r"
-  printf '    vyzorix adb_shell\n'
+  printf '    vyzorix wdbg shell\n'
   printf '        %sprovisioning state and the verified serial%s\n' "$d" "$r"
-  printf '    vyzorix adb_shell_set enabled=false\n'
+  printf '    vyzorix wdbg set enabled=false\n'
   printf '        %sswitch it off (the pairing key is kept)%s\n' "$d" "$r"
   printf '\n'
   printf '    %sThe shell is the device adb shell as uid 2000: pm, am, dumpsys and\n' "$d"
@@ -199,7 +308,12 @@ usage() {
 case "${1:-}" in
   ""|-h|--help|help)
     if [[ "${1:-}" == "help" && -n "${2:-}" ]]; then
-      exec "$here/$2" --help
+      help_cmd="$2"; shift 2
+      if [[ -x "$here/$help_cmd" ]]; then
+        exec "$here/$help_cmd" "$@" --help
+      fi
+      printf 'vyzorix: no such command: %s\n' "$help_cmd" >&2
+      exit 2
     fi
     usage
     ;;
@@ -223,23 +337,53 @@ case "${1:-}" in
     fi
     target="$here/$cmd"
     if [[ ! -x "$target" ]]; then
+      # Accept a raw wire API name too: `vyzorix memory_info` and `vyzorix mem`
+      # reach the same handler. The API is still scope-checked below.
+      if is_known_api "$cmd"; then
+        if [[ -n "${VYZORIX_SESSION:-}" ]] && ! allowed "$cmd"; then
+          printf 'vyzorix: %s is not in your scope (%s)\n' "$cmd" "$cmd" >&2
+          printf '  %syour role does not include this command; ask an admin if you need it%s\n' "$d" "$r" >&2
+          exit 1
+        fi
+        exec "$here/android-bin" --api "$cmd" "$@"
+      fi
       printf 'vyzorix: no such command: %s\n\n' "$cmd" >&2
       usage >&2
       exit 2
     fi
 
-    # Refuse locally what the bridge would refuse anyway, so the operator gets a
+    # Resolve the exact API: a subcommand when one was given, else the top-level.
+    # A command that exists only with a subcommand (e.g. `bt state`) must not be
+    # dispatched bare — android-bin would fall back to the raw name and report
+    # "unknown api 'bt'". Show the formats instead.
+    load_catalog
+    sub="${1:-}"
+    call="$cmd"
+    api=""
+    if [[ -n "$sub" && -n "${API_BY_CMD["$cmd $sub"]:-}" ]]; then
+      api="${API_BY_CMD["$cmd $sub"]}"
+      call="$cmd $sub"
+    elif [[ -n "${TOP_API[$cmd]:-}" ]]; then
+      api="${TOP_API[$cmd]}"
+    else
+      subs="${SUBS_OF[$cmd]:-}"
+      if [[ -n "$subs" ]]; then
+        printf 'vyzorix: %s needs a subcommand: %s\n' "$cmd" "${subs// / | }" >&2
+      else
+        printf 'vyzorix: %s has no callable API\n' "$cmd" >&2
+      fi
+      exit 2
+    fi
+
+    # Refuse locally what the bridge would refuse anyway, so the user gets a
     # clear reason rather than a raw FORBIDDEN from the socket. The bridge is still
     # the enforcement point — this is the explanation, not the gate — so the check
     # is the same default-deny: no session, or an API outside the allowlist, is
     # refused here and would be refused there.
-    if [[ -n "${VYZORIX_SESSION:-}" ]]; then
-      api="$(api_of "$cmd")"
-      if [[ -n "$api" ]] && ! allowed "$api"; then
-        printf 'vyzorix: %s is not in your scope (%s)\n' "$cmd" "$api" >&2
-        printf '  %syour role does not include this command; ask an admin if you need it%s\n' "$d" "$r" >&2
-        exit 1
-      fi
+    if [[ -n "${VYZORIX_SESSION:-}" && -n "$api" ]] && ! allowed "$api"; then
+      printf 'vyzorix: %s is not in your scope (%s)\n' "$call" "$api" >&2
+      printf '  %syour role does not include this command; ask an admin if you need it%s\n' "$d" "$r" >&2
+      exit 1
     fi
 
     exec "$target" "$@"

@@ -8,8 +8,18 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+/** The supervisor's structured reply: a success result or an error, never both. */
+data class SupervisorReply(
+    val ok: Boolean,
+    val result: String?,
+    val error: String?,
+)
 
 /**
  * Runs a command against the the Vyzorix CLI supervisor's control socket.
@@ -52,13 +62,33 @@ class AppControlClient(
         op: String,
         args: Map<String, String> = emptyMap(),
     ): CommandOutcome {
-        val request = buildRequest(op, args)
+        val argsJson =
+            buildJsonObject {
+                for ((key, value) in args) put(key, value)
+            }.toString()
+        val reply = callRaw(op, argsJson)
+
+        return if (reply.ok) {
+            CommandOutcome.ok(reply.result.orEmpty())
+        } else {
+            CommandOutcome.failed(reply.error ?: "unknown error")
+        }
+    }
+
+    /**
+     * Sends one request with an already-encoded JSON argument object.
+     *
+     * The filesystem ops need numbers and nested fields, which the string-only [call]
+     * cannot express; the framing stays in one place for both.
+     */
+    fun callRaw(
+        op: String,
+        argsJson: String,
+    ): SupervisorReply {
+        val request = buildRequest(op, argsJson)
 
         val socket = LocalSocket()
         try {
-            // FILESYSTEM, not the abstract namespace: the supervisor binds a
-            // filesystem path so proot can bind it into the container, which an
-            // abstract name could not be.
             val address =
                 LocalSocketAddress(
                     socketPath.absolutePath,
@@ -66,19 +96,23 @@ class AppControlClient(
                 )
             socket.connect(address)
         } catch (e: IOException) {
-            // The socket is absent or nothing is listening. Both mean the same thing
-            // to a user: the app runtime is not available.
             runCatching { socket.close() }
 
-            return CommandOutcome.failed(
-                "cannot reach the app runtime at $socketPath: ${e.message}",
+            return SupervisorReply(
+                ok = false,
+                result = null,
+                error = "cannot reach the app runtime at $socketPath: ${e.message}",
             )
         }
 
         return try {
             exchange(socket, request)
         } catch (e: IOException) {
-            CommandOutcome.failed("app runtime call failed: ${e.message}")
+            SupervisorReply(
+                ok = false,
+                result = null,
+                error = "app runtime call failed: ${e.message}",
+            )
         } finally {
             runCatching { socket.close() }
         }
@@ -87,11 +121,9 @@ class AppControlClient(
     private fun exchange(
         socket: LocalSocket,
         request: String,
-    ): CommandOutcome {
+    ): SupervisorReply {
         val body = request.toByteArray(Charsets.UTF_8)
 
-        // A blocking read with no deadline would hang the dispatch thread if the
-        // supervisor died mid-call, so the read is bounded.
         socket.soTimeout = timeoutMs
 
         val out: OutputStream = socket.outputStream
@@ -105,16 +137,20 @@ class AppControlClient(
 
         val replyHeader = readFully(input, HEADER_SIZE)
         if (replyHeader == null) {
-            return CommandOutcome.failed("the app runtime closed the connection without replying")
+            return SupervisorReply(
+                false,
+                null,
+                "the app runtime closed the connection without replying",
+            )
         }
         val length = ByteBuffer.wrap(replyHeader).int
         if (length < 0 || length > MAX_PAYLOAD) {
-            return CommandOutcome.failed("the app runtime sent an oversized reply ($length)")
+            return SupervisorReply(false, null, "the app runtime sent an oversized reply ($length)")
         }
 
         val payload = readFully(input, length)
         if (payload == null) {
-            return CommandOutcome.failed("the app runtime closed the connection mid-reply")
+            return SupervisorReply(false, null, "the app runtime closed the connection mid-reply")
         }
 
         return parseReply(String(payload, Charsets.UTF_8))
@@ -127,28 +163,27 @@ class AppControlClient(
      * needs to see what came back, and a supervisor built from a different revision
      * is a real possibility.
      */
-    private fun parseReply(reply: String): CommandOutcome {
+    private fun parseReply(reply: String): SupervisorReply {
         val parsed =
             try {
                 CloudJson.json.parseToJsonElement(reply).jsonObject
             } catch (e: Exception) {
-                // The reply is included: a supervisor from a different revision is a
-                // real possibility, and its text is the only clue.
-                return CommandOutcome.failed(
+                return SupervisorReply(
+                    false,
+                    null,
                     "unreadable reply from the app runtime: $reply (${e.message})",
                 )
             }
 
         val ok = (parsed["ok"] as? JsonPrimitive)?.content?.toBoolean() ?: false
         if (!ok) {
-            val error = (parsed["error"] as? JsonPrimitive)?.content ?: "unknown error"
-
-            return CommandOutcome.failed(error)
+            return SupervisorReply(
+                false,
+                null,
+                (parsed["error"] as? JsonPrimitive)?.content ?: "unknown error",
+            )
         }
 
-        // The result is either a string (start/stop/restart/logs) or an object
-        // (list, env). Both are reported as text: the user reads it, and the
-        // command-result path carries a string.
         val result = parsed["result"]
         val text =
             when (result) {
@@ -157,38 +192,24 @@ class AppControlClient(
                 else -> result.toString()
             }
 
-        return CommandOutcome.ok(text)
+        return SupervisorReply(true, text, null)
     }
 
     private fun buildRequest(
         op: String,
-        args: Map<String, String>,
+        argsJson: String,
     ): String {
-        val fields = StringBuilder("{\"op\":\"").append(escape(op)).append('"')
-        for ((key, value) in args) {
-            fields.append(",\"").append(escape(key))
-            fields.append("\":\"").append(escape(value)).append('"')
-        }
-        fields.append('}')
-
-        return fields.toString()
-    }
-
-    /** JSON string escaping, matching what the supervisor's reader accepts. */
-    private fun escape(raw: String): String {
-        val out = StringBuilder(raw.length + 8)
-        for (c in raw) {
-            when (c) {
-                '"' -> out.append("\\\"")
-                '\\' -> out.append("\\\\")
-                '\n' -> out.append("\\n")
-                '\r' -> out.append("\\r")
-                '\t' -> out.append("\\t")
-                else -> if (c < ' ') out.append("\\u%04x".format(c.code)) else out.append(c)
+        val args =
+            if (argsJson.isBlank()) {
+                JsonObject(emptyMap())
+            } else {
+                CloudJson.json.parseToJsonElement(argsJson).jsonObject
             }
-        }
 
-        return out.toString()
+        return buildJsonObject {
+            put("op", op)
+            for ((key, value) in args) put(key, value)
+        }.toString()
     }
 
     private fun writeAll(

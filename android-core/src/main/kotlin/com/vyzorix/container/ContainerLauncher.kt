@@ -11,6 +11,7 @@ import com.vyzorix.container.runtime.RuntimeProbe
 import com.vyzorix.container.runtime.RuntimeSettings
 import com.vyzorix.container.runtime.RuntimeSettingsStore
 import com.vyzorix.container.runtime.VersionProbe
+import java.io.File
 
 /**
  * Chooses the runtime and hands back the request to run.
@@ -63,46 +64,64 @@ object ContainerLauncher {
     }
 
     /**
-     * The request to open a login shell, on whichever runtime is in effect.
+     * The rootfs both the supervisor and the shell must use for the effective runtime.
      *
-     * `docker` is passed from [State.dockerActive] rather than from the raw setting so
-     * that "docker on, proot in effect" starts a plain shell instead of a sandbox that
-     * cannot exist.
+     * The core tree is the bundled fallback; the container tier is a separate Debian
+     * tree carrying docker/podman/runsc. Using one of them for both processes is what
+     * keeps the file manager and the shell on the same filesystem.
+     */
+    fun rootfs(context: Context): File =
+        rootfsFor(context, state(context).effective, ContainerTier.isInstalled(context))
+
+    internal fun rootfsFor(
+        context: Context,
+        effective: ContainerRuntime,
+        tierInstalled: Boolean,
+    ): File =
+        if (effective == ContainerRuntime.RUNSC && tierInstalled) {
+            ContainerTier.root(context)
+        } else {
+            ProotLauncher.rootfs(context)
+        }
+
+    /** True when the pinned rootfs carries tmux. */
+    fun hasTmux(
+        context: Context,
+        rootfs: File = rootfs(context),
+    ): Boolean = ProotLauncher.hasTmux(context, rootfs)
+
+    /**
+     * The request to open a login shell on the rootfs the service pinned.
+     *
+     * The rootfs is passed in rather than re-derived: the supervisor chose one at
+     * service start, and the shell must use the same one for the file manager and the
+     * shell to agree. A runtime change takes effect on the next service start
+     * (`restartRequired`).
+     *
+     * `docker` comes from the stored setting, not [State.dockerActive], so a shell on
+     * the proot rootfs never tries to start an engine that cannot run there.
      */
     fun loginShellRequest(
         context: Context,
         token: String,
         tmuxSession: String? = null,
         identityJson: String? = null,
+        rootfs: File = rootfs(context),
         store: RuntimeSettingsStore = RuntimeSettingsStore.forContext(context),
-        probe: VersionProbe = ProcessVersionProbe,
     ): PtyRequest {
-        val state = state(context, store, probe)
-        if (state.effective == ContainerRuntime.RUNSC) {
-            // The tier is a separate rootfs, and only the app can extract a tree it will
-            // own, so this is where it is installed. When it cannot be, fall back to
-            // proot rather than start a sandbox with no rootfs.
-            val tierReady =
-                ContainerTier.ensure(
-                    context = context,
-                    config = ContainerConfig.get(),
-                    dnsServers = ProotLauncher.dnsServerAddresses(context),
-                )
-            if (!tierReady) {
-                return ProotLauncher.loginShellRequest(
-                    context = context,
-                    token = token,
-                    tmuxSession = tmuxSession,
-                    identityJson = identityJson,
-                )
-            }
+        val tierRoot = ContainerTier.root(context)
+        val useRunsc =
+            rootfs.absolutePath == tierRoot.absolutePath && ContainerTier.isInstalled(context)
+
+        if (useRunsc) {
+            ContainerTier.configure(tierRoot, ProotLauncher.dnsServerAddresses(context))
 
             return RunscLauncher.loginShellRequest(
                 context = context,
                 token = token,
                 tmuxSession = tmuxSession,
                 identityJson = identityJson,
-                docker = state.dockerActive,
+                docker = store.read().docker,
             )
         }
 
@@ -111,6 +130,12 @@ object ContainerLauncher {
             token = token,
             tmuxSession = tmuxSession,
             identityJson = identityJson,
+            rootfsDir =
+                if (rootfs.absolutePath == tierRoot.absolutePath) {
+                    ProotLauncher.rootfs(context)
+                } else {
+                    rootfs
+                },
         )
     }
 }

@@ -65,6 +65,9 @@ data class CommandFrame(
 /** The frame type that carries a signed config, distinct from a command. */
 const val TYPE_DEVICE_CONFIG = "device_config"
 
+/** The frame the server pushes to end a device-local lease (R-L-5). */
+const val TYPE_LOCAL_REVOKE = "local_revoke"
+
 /** The frame the device sends to report a command's terminal outcome. */
 @Serializable
 data class CommandResultFrame(

@@ -14,6 +14,10 @@
 # `--bin-dir` holds `runsc` and `gvisor-bin/{gvisor_sentry,gvisor-sentry-prewarmer,
 # runsc-fd-parking,gvisor-proc-umounter}`.
 set -euo pipefail
+# The archive is extracted as root by the tier build and as the app uid on a device.
+# The directories must be world-traversable either way; a 0700 directory from the
+# build's umask would make runsc invisible to the container.
+umask 022
 
 ARCH=""
 BIN_DIR=""
@@ -40,7 +44,10 @@ done
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/usr/lib/vyzorix/runsc/gvisor-bin"
+# The archive's `./` entry carries the work dir's mode; extracting it as root over a
+# staged rootfs would chmod that rootfs root to 0700. Keep it 0755.
+chmod 0755 "$work"
+install -d -m 0755 "$work/usr/lib/vyzorix/runsc/gvisor-bin"
 install -m 0755 "$BIN_DIR/runsc" "$work/usr/lib/vyzorix/runsc/runsc"
 for f in "$BIN_DIR"/gvisor-bin/*; do
   install -m 0755 "$f" "$work/usr/lib/vyzorix/runsc/gvisor-bin/"

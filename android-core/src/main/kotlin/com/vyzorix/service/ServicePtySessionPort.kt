@@ -67,6 +67,9 @@ class ServicePtySessionPort(
 
     private val live = ConcurrentHashMap<String, Live>()
 
+    /** Removers for transports attached to a shell another transport opened. */
+    private val extras = ConcurrentHashMap<String, MutableList<() -> Unit>>()
+
     override fun open(
         sessionId: String,
         rows: Int,
@@ -75,6 +78,28 @@ class ServicePtySessionPort(
         onOutput: (sessionId: String, data: ByteArray) -> Unit,
         onExit: (sessionId: String, exitCode: Int) -> Unit,
     ): Boolean {
+        val userId = identity?.user.orEmpty()
+
+        synchronized(live) {
+            val existing = live[sessionId]
+            if (existing != null) {
+                val session = broker.sessionForChannel(existing.channel)
+                if (session == null || userId.isEmpty() || session.userId != userId) {
+                    Log.w(TAG, "terminal $sessionId refused: it belongs to another user")
+
+                    return false
+                }
+                val remover =
+                    existing.reader.addConsumer(
+                        onOutput = { bytes -> onOutput(sessionId, bytes) },
+                        onExit = { code -> onExit(sessionId, code) },
+                    )
+                extras.computeIfAbsent(sessionId) { mutableListOf() }.add(remover)
+
+                return true
+            }
+        }
+
         // Refuse before allocating a pty when the container cannot run: a shell that
         // exits instantly would look to the user like a terminal that opened and
         // then died, with no reason given.
@@ -95,7 +120,6 @@ class ServicePtySessionPort(
         // session is not authorised for any API", not "authorised for all of them".
         // The shell still opens so the container's own tools work, but the bridge
         // refuses every device API — which is what [ApiRouter] enforces via the token.
-        val userId = identity?.user.orEmpty()
         val allowlist =
             if (identity != null && identity.allowlist.isNotEmpty()) {
                 identity.allowlist.toSet()
@@ -165,6 +189,7 @@ class ServicePtySessionPort(
                     // [close] returns early when `live` has no entry, and the broker's
                     // close is a no-op for a channel already gone.
                     live.remove(sessionId)
+                    extras.remove(sessionId)
                     broker.close(channel)
                     tokens.revokeSession(sessionId)
                     onExit(sessionId, code)
@@ -176,6 +201,14 @@ class ServicePtySessionPort(
         reader.start()
 
         return true
+    }
+
+    override fun refreshIdentity(
+        sessionId: String,
+        identity: SessionIdentity?,
+    ) {
+        if (identity == null || identity.user.isEmpty()) return
+        tokens.updateScope(sessionId, identity.allowlist.toSet())
     }
 
     override fun write(
@@ -199,7 +232,12 @@ class ServicePtySessionPort(
         return session.resize(rows, cols) is PtyResult.Ok
     }
 
+    override fun detach(sessionId: String) {
+        extras.remove(sessionId)?.forEach { remover -> runCatching { remover() } }
+    }
+
     override fun close(sessionId: String) {
+        detach(sessionId)
         val entry = live.remove(sessionId) ?: return
 
         broker.close(entry.channel)

@@ -116,11 +116,21 @@ kotlin-unused-decl:onMessageReceived   # platform-invoked push-receive override
 # in-repo caller (the SDK reads it).
 kotlin-unused-decl:getExpireTimeMillis  # required override; the App Check SDK reads it
 
-# --- Console-driven asset install (Build: assets page) ---
-# The runner and its resume/pause entry points are the device half of the assets page.
-# They are built and tested now; the socket command that calls `start`/`resume`/`pause`
-# and the per-kind applier land with the server endpoint, in the same slice.
-kotlin-unused-decl:AssetInstallRunner  # device half of the assets page; wired by ASSET_INSTALL
-kotlin-unused-decl:resume              # resume button on a failed/paused install
-kotlin-unused-decl:pause               # pause button while a download runs
-kotlin-unused-decl:downloadAsset       # asset download entry; called by AssetInstallRunner's downloader
+
+# Screen relay and input relay: the frame and input paths are built ahead of the
+# console that consumes them. The constants and payload helpers are the wire
+# contract; the transport that calls them lands with the console screen viewer.
+kotlin-test-only-decl:fromHex          # screen tests exercise the seal helper; production uses the sealed frame
+kotlin-test-only-decl:consoleChannel   # console-side channel driven by the live tests
+kotlin-unused-const:TYPE_VIDEO_CONFIG  # screen relay frame type; video path lands with the encoder
+kotlin-unused-const:TYPE_JPEG_FRAME    # screen relay frame type; JPEG is the fallback path
+kotlin-unused-const:ACTION_DOWN        # input relay action; wired with the console input path
+kotlin-unused-const:ACTION_MOVE        # input relay action; wired with the console input path
+kotlin-unused-const:ACTION_UP          # input relay action; wired with the console input path
+kotlin-unused-decl:splitIcon           # icon split helper; used once the console renders split icons
+kotlin-unused-decl:inputPayload        # input payload builder; called by the ACTION_* handling
+
+# The PTY session port is a fixed interface: the parameters are part of the
+# contract the supervisor implements, even where a given implementation ignores them.
+kotlin-unused-param:sessionId          # fixed PTY session port signature
+kotlin-unused-param:identity           # fixed PTY session port signature

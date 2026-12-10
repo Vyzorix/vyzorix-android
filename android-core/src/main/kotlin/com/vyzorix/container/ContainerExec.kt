@@ -94,7 +94,7 @@ class PtyContainerExec(
             PtyRequest(
                 executable = ProotLauncher.prootBinary(context).absolutePath,
                 arguments = containerCommandArgs(context, argv),
-                environment = listOf("TERM=dumb"),
+                environment = ProotLauncher.prootEnv(context) + "TERM=dumb",
             )
 
         val opened =

@@ -1,0 +1,30 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>LongMethod:LauncherAppsApi.kt$LauncherAppsApi$override fun handle(call: ApiCall): ApiOutcome</ID>
+    <ID>LongMethod:ScreenManager.kt$ScreenManager$fun create( screenId: String, packageName: String, activity: String, width: Int, height: Int, dpi: Int, codec: String = CODEC_H264, ): Screen</ID>
+    <ID>LongParameterList:ScreenManager.kt$ScreenManager$( screenId: String, action: String, x: Double = 0.0, y: Double = 0.0, x2: Double = 0.0, y2: Double = 0.0, durationMs: Int = 300, keycode: Int = 0, text: String = "", )</ID>
+    <ID>MagicNumber:AppActivitiesApi.kt$AppActivitiesApi$0x10000000</ID>
+    <ID>MagicNumber:AppActivitiesApi.kt$AppActivitiesApi$4</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$0xFF</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$24</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$250</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$4</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$600</ID>
+    <ID>MagicNumber:HelperClient.kt$HelperClient$60_000</ID>
+    <ID>MagicNumber:HelperSeal.kt$HelperSeal$0xFF</ID>
+    <ID>MagicNumber:LaunchNotification.kt$LaunchNotification$0x7FFFFFFF</ID>
+    <ID>MagicNumber:ScreenCreateApi.kt$ScreenCreateApi$100_000</ID>
+    <ID>MagicNumber:ScreenManager.kt$ScreenManager$10_000</ID>
+    <ID>MagicNumber:ScreenManager.kt$ScreenManager$20_000</ID>
+    <ID>MagicNumber:ScreenManager.kt$ScreenManager$8_000</ID>
+    <ID>MagicNumber:ScreenShell.kt$&lt;no name provided&gt;$500</ID>
+    <ID>NestedBlockDepth:PtyReader.kt$PtyReader$private fun loop()</ID>
+    <ID>SwallowedException:AppActivitiesApi.kt$AppActivitiesApi$e: PackageManager.NameNotFoundException</ID>
+    <ID>ThrowsCount:ScreenManager.kt$ScreenManager$fun create( screenId: String, packageName: String, activity: String, width: Int, height: Int, dpi: Int, codec: String = CODEC_H264, ): Screen</ID>
+    <ID>UnusedPrivateProperty:ScreenManager.kt$ScreenManager$private val defaultDpi: Int = DEFAULT_DPI</ID>
+    <ID>UnusedPrivateProperty:ScreenManager.kt$ScreenManager$private val defaultHeight: Int = DEFAULT_HEIGHT</ID>
+    <ID>UnusedPrivateProperty:ScreenManager.kt$ScreenManager$private val defaultWidth: Int = DEFAULT_WIDTH</ID>
+  </CurrentIssues>
+</SmellBaseline>

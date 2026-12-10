@@ -4,6 +4,9 @@ import com.vyzorix.bridge.apis.AccessibilityApi
 import com.vyzorix.bridge.apis.AdbShellApi
 import com.vyzorix.bridge.apis.AdbShellSetApi
 import com.vyzorix.bridge.apis.AirplaneModeApi
+import com.vyzorix.bridge.apis.AppActivitiesApi
+import com.vyzorix.bridge.apis.AppLaunchApi
+import com.vyzorix.bridge.apis.AppLaunchDisplayApi
 import com.vyzorix.bridge.apis.AppOpsApi
 import com.vyzorix.bridge.apis.AppStorageApi
 import com.vyzorix.bridge.apis.AudioStateApi
@@ -41,6 +44,7 @@ import com.vyzorix.bridge.apis.InputDevicesApi
 import com.vyzorix.bridge.apis.InputMethodApi
 import com.vyzorix.bridge.apis.InstalledAppsApi
 import com.vyzorix.bridge.apis.KernelInfoApi
+import com.vyzorix.bridge.apis.LauncherAppsApi
 import com.vyzorix.bridge.apis.LoadAverageApi
 import com.vyzorix.bridge.apis.LocaleInfoApi
 import com.vyzorix.bridge.apis.LocationApi
@@ -59,6 +63,10 @@ import com.vyzorix.bridge.apis.PowerSaveApi
 import com.vyzorix.bridge.apis.ProcessListApi
 import com.vyzorix.bridge.apis.ProxyStateApi
 import com.vyzorix.bridge.apis.RotationStateApi
+import com.vyzorix.bridge.apis.ScreenCreateApi
+import com.vyzorix.bridge.apis.ScreenDestroyApi
+import com.vyzorix.bridge.apis.ScreenInputApi
+import com.vyzorix.bridge.apis.ScreenListApi
 import com.vyzorix.bridge.apis.ScreenStateApi
 import com.vyzorix.bridge.apis.ScreenTimeoutApi
 import com.vyzorix.bridge.apis.SecurityPatchApi
@@ -134,6 +142,9 @@ object ApiCatalogue {
             AirplaneModeApi.NAME to AirplaneModeApi,
             AppOpsApi.NAME to AppOpsApi,
             AppStorageApi.NAME to AppStorageApi,
+            AppActivitiesApi.NAME to AppActivitiesApi,
+            AppLaunchApi.NAME to AppLaunchApi,
+            LauncherAppsApi.NAME to LauncherAppsApi,
             AudioStateApi.NAME to AudioStateApi,
             BatteryApi.NAME to BatteryApi,
             BatteryHistoryApi.NAME to BatteryHistoryApi,
@@ -242,6 +253,11 @@ object ApiCatalogue {
             UsbDescriptorsApi.NAME,
             SmsReceivedApi.NAME,
             BluetoothControlApi.NAME,
+            AppLaunchDisplayApi.NAME,
+            ScreenListApi.NAME,
+            ScreenCreateApi.NAME,
+            ScreenDestroyApi.NAME,
+            ScreenInputApi.NAME,
         )
 
     /**
