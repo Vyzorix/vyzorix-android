@@ -287,6 +287,17 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- After an update, restore the launcher icon and, if an OEM dropped the
+             accessibility grant, guide the user back to it. The shared component
+             name usually keeps the grant across the mini -> full update. -->
+        <receiver
+            android:name="com.vyzorix.agent.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

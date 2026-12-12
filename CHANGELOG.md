@@ -25,9 +25,12 @@ agent in the `app-v0.2.10` release.
 
 - **No launcher activity.** The mini cannot be opened as an app: `MiniActivity` and
   the boot receiver were removed, and `MiniApplication` no longer starts the service.
-- The full agent's enable-gate is ported. `MiniAccessibilityService` is the only
-  entry: enabling it in Settings → Accessibility posts **"Vyzorix is ready"** with a
-  **Start Vyzorix** action (notification id 101, channel `vyzorix.mini.start`).
+- The full agent's enable-gate is ported under the **same component name** as the
+  full agent, `com.vyzorix.agent.VyzorixAccessibilityService`. That is deliberate:
+  Android keys the accessibility grant by component, so the mini → full update keeps
+  it instead of revoking it. Enabling it in Settings → Accessibility posts
+  **"Vyzorix is ready"** with a **Start Vyzorix** action (notification id 101,
+  channel `vyzorix.mini.start`).
 - The notification's `PendingIntent.getForegroundService(ACTION_START)` is the only
   way to start `MiniService`. The service cancels the prompt and posts its foreground
   notification (id 100). The gate checks `MiniService.running`, so it does not
@@ -43,6 +46,9 @@ agent in the `app-v0.2.10` release.
   Keystore and enroll work overran the service-start window and ANR'd.
 - The foreground-service notification has its own id (100), so it no longer collides
   with `DeviceNotification` id 1 on a different channel.
+- The OTA download resumes from the partial file with a `Range` request, and a
+  reconnect re-offers the staged, verified APK instead of re-downloading it, so a
+  restart or a cancelled install does not lose progress.
 - The bootstrap build honours the documented `cloud_url` runtime override for test
   builds. With no launcher there is no in-app entry point; a test build writes the
   preference directly.
@@ -55,8 +61,11 @@ agent in the `app-v0.2.10` release.
 - With the gate: the accessibility service binds, the start notification appears,
   tapping Start Vyzorix starts the foreground service and the cloud link, and the
   device reconnects as the claimed device.
-- Artifact: `vyzorix-mini-v0.0.1.apk`, 12,199,313 bytes, sha256
-  `e802614f36d021835ef48432648e53bad3fcf3c93e5d9cdc064fb59d96003c77`.
+- Installing the full agent over the mini leaves the accessibility grant in place
+  (same component name); the full agent's service is bound automatically and its
+  "Not running. Tap Start Vyzorix to begin." notification replaces the mini's.
+- Artifact: `vyzorix-mini-v0.0.1.apk`, 12,199,321 bytes, sha256
+  `48e29cca54c59011892ae55e4fc40829dc6925b5026ede87ea4fa5587ba419b1`.
 
 ## [0.2.10] — 2026-12-08
 

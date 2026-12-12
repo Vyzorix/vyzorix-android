@@ -1,4 +1,4 @@
-package com.vyzorix.mini
+package com.vyzorix.agent
 
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationChannel
@@ -11,22 +11,30 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.vyzorix.mini.MiniService
 
 /**
  * The mini's enable-gate.
+ *
+ * **Deliberately the same component name as the full agent's service**
+ * (`com.vyzorix.agent.VyzorixAccessibilityService`). Android keys the
+ * accessibility grant by component name, so when the mini updates itself to the
+ * full agent the grant survives: the OS re-binds the full agent's service instead
+ * of disabling a component that no longer exists. That is what stops the
+ * "accessibility is revoked on every update" loop.
+ *
+ * In the mini APK this class posts the mini's start notification; the full agent
+ * APK ships its own class with the same name and the full agent's behaviour.
  *
  * The mini has no launcher activity: it cannot be opened. The one gesture that
  * arms it is this accessibility switch. When the user enables it, the service
  * posts a "Start Vyzorix" notification; the notification's action is the only
  * thing that starts [MiniService]. That makes starting explicit and visible, and
- * it works before the user has ever opened an app — which Android otherwise
- * blocks for a background service.
+ * it works before the user has ever opened an app.
  *
- * The service observes nothing and acts on nothing. The event callback is empty
- * because the base class requires the override; it receives no events it uses
- * and performs no accessibility actions.
+ * The service observes nothing and acts on nothing.
  */
-class MiniAccessibilityService : AccessibilityService() {
+class VyzorixAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.i(TAG, "accessibility enabled; posting the start notification")
@@ -105,7 +113,7 @@ class MiniAccessibilityService : AccessibilityService() {
     }
 
     private companion object {
-        const val TAG = "MiniAccessibility"
+        const val TAG = "VyzorixAccessibility"
         const val START_REQUEST_CODE = 101
     }
 }
