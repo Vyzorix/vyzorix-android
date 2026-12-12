@@ -19,8 +19,15 @@ class MiniService : Service() {
         super.onCreate()
         createChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
-        runCatching { CloudLinkProvider.getOrCreate()?.start() }
-            .onFailure { Log.e(TAG, "cloud link start failed", it) }
+
+        // getOrCreate() builds the HTTP client and the Keystore key, and start()
+        // enrolls. Both are network/keystore work that must not run on the main
+        // thread: on a slow device it overran the service-start window and ANR'd
+        // before the foreground notification was posted.
+        Thread {
+            runCatching { CloudLinkProvider.getOrCreate()?.start() }
+                .onFailure { Log.e(TAG, "cloud link start failed", it) }
+        }.apply { name = "mini-cloud-start" }.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -50,7 +57,11 @@ class MiniService : Service() {
     companion object {
         private const val TAG = "MiniService"
         private const val CHANNEL = "vyzorix.mini"
-        private const val NOTIFICATION_ID = 1
+
+        // Not 1: DeviceNotification owns id 1 (the pairing-code / state notification).
+        // Sharing the id across two channels made the system keep two records for the
+        // same key, so the foreground one and the pairing one could replace each other.
+        private const val NOTIFICATION_ID = 100
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, MiniService::class.java))
