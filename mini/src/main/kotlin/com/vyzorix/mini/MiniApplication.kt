@@ -10,9 +10,11 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The headless bootstrap agent: builds the cloud connection (enrollment, the
- * WebSocket, the OTA update client and the push plane) and starts the service.
- * It deliberately does not install the container config or any engine - the mini
- * only updates and receives notifications.
+ * WebSocket, the OTA update client and the push plane). It deliberately does not
+ * start the service: the accessibility gate posts the start notification, and
+ * the user's tap on that notification starts [MiniService]. It also does not
+ * install the container config or any engine - the mini only updates and
+ * receives notifications.
  */
 class MiniApplication : Application() {
     override fun onCreate() {
@@ -55,7 +57,6 @@ class MiniApplication : Application() {
             }
         }
 
-        MiniService.start(this)
     }
 
     private companion object {
