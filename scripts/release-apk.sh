@@ -18,7 +18,13 @@
 #   --repo OWNER/REPO       release target (default: this repo)
 #   --dry-run               build and stage the release, but do not publish
 #   --skip-tests            do not run the gate before building
+#   --notes-file PATH       release body/changelog to publish
 #   --help
+#
+# Mini version:
+#   MINI_VERSION_NAME / MINI_VERSION_CODE  default: <versionName>-mini / <versionCode - 1>.
+#   The mini is a bootstrap; its versionCode must stay below the full agent's so
+#   the full agent installs over it. Override only if you need a specific value.
 #
 # Environment:
 #   ANDROID_HOME / ANDROID_SDK_ROOT  Android SDK root (else /workspace/toolchain/android-sdk)
@@ -52,6 +58,7 @@ CLOUD_URL=""
 REPO=""
 DRY_RUN=0
 SKIP_TESTS=0
+NOTES_FILE=""
 ASSET_REPO="VinnsEdesigner/gz-_ASSETS"
 ROOTFS_ABI="arm64"
 
@@ -74,6 +81,7 @@ while [[ $# -gt 0 ]]; do
     --repo)            REPO="$2"; shift 2 ;;
     --dry-run)         DRY_RUN=1; shift ;;
     --skip-tests)      SKIP_TESTS=1; shift ;;
+    --notes-file)      NOTES_FILE="$2"; shift 2 ;;
     --help|-h)         usage ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -247,10 +255,14 @@ cp "${SOURCE_APK}" "${APK}"
 info "built ${APK} ($(du -h "${APK}" | cut -f1))"
 
 # The headless bootstrap agent: updates + push only, no container engines. Same
-# applicationId and signing key, versionCode 1, so the full agent installs over it
-# as an update where Play Protect blocks the first full install.
-MINI_VERSION_NAME="${MINI_VERSION_NAME:-0.0.1-mini}"
-MINI_VERSION_CODE="${MINI_VERSION_CODE:-1}"
+# applicationId and signing key, with a versionCode below the full agent's, so the
+# full agent installs over it as an update where Play Protect blocks the first
+# full install.
+# Tie the mini version to the release so every published bootstrap build is
+# distinguishable, and keep its versionCode below the full agent's so the full
+# agent installs over it as an update.
+MINI_VERSION_NAME="${MINI_VERSION_NAME:-${VERSION_NAME}-mini}"
+MINI_VERSION_CODE="${MINI_VERSION_CODE:-$(( VERSION_CODE > 1 ? VERSION_CODE - 1 : 2 ))}"
 ./gradlew :mini:assembleRelease --no-daemon \
   -PcloudBaseUrl="${CLOUD_URL}" \
   -PserverPublicKey="${SERVER_KEY_PROP}" \
@@ -297,6 +309,11 @@ fi
 NOTES="Vyzorix device agent ${VERSION_NAME} (versionCode ${VERSION_CODE}), ${BUILD_TYPE} build for arm64.
 
 Built from $(git rev-parse --short HEAD) by scripts/release-apk.sh."
+
+if [[ -n "${NOTES_FILE}" ]]; then
+  [[ -f "${NOTES_FILE}" ]] || die "no such notes file: ${NOTES_FILE}"
+  NOTES="$(cat "${NOTES_FILE}")"
+fi
 
 if command -v gh >/dev/null 2>&1; then
   log "publishing with gh"

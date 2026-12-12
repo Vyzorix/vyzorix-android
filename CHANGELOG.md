@@ -67,6 +67,28 @@ agent in the `app-v0.2.10` release.
 - Artifact: `vyzorix-mini-v0.0.1.apk`, 12,199,321 bytes, sha256
   `48e29cca54c59011892ae55e4fc40829dc6925b5026ede87ea4fa5587ba419b1`.
 
+## [0.2.11] — 2026-12-12
+
+### Accessibility
+- A `MY_PACKAGE_REPLACED` receiver restores the launcher icon after an update and,
+  when the accessibility grant is missing, posts "Vyzorix updated" with **Open
+  accessibility** and **App info** actions (the latter for Android's "Allow
+  restricted settings" step).
+- The accessibility component name is stable across the mini and the full agent, so
+  a grant made once is not revoked by a normal update.
+
+### OTA updates
+- A partial APK download resumes from the file with an HTTP `Range` request; a
+  network drop no longer restarts from zero.
+- A reconnect re-offers the staged, verified APK instead of re-downloading it, so a
+  cancelled or restarted install keeps its progress and its prompt.
+
+### Mini bootstrap
+- The mini version now tracks the release (`<version>-mini`) with a versionCode
+  below the full agent's (not always `0.0.1` / `1`), so published bootstrap builds
+  are distinguishable. `scripts/release-apk.sh` derives both and accepts
+  `--notes-file` for the release changelog.
+
 ## [0.2.10] — 2026-12-08
 
 ### Hosted apps
