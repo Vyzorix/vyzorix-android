@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "579344383033",
+    "project_id": "project-c264da3f-6d95-4534-a70",
+    "storage_bucket": "project-c264da3f-6d95-4534-a70.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:579344383033:android:381d275b8c8fd3060b61e8",
+        "android_client_info": {
+          "package_name": "com.vyzorix.agent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA59OaEZlDr0nNt2lIUtsgnv-DFuhTXKbM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

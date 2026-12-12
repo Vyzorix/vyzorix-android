@@ -41,3 +41,6 @@ project(":cloud-connector").projectDir = file("cloud-connector")
 
 include(":app")
 project(":app").projectDir = file("app")
+
+include(":mini")
+project(":mini").projectDir = file("mini")
