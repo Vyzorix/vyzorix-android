@@ -44,6 +44,7 @@
             android:name="com.vyzorix.agent.VyzorixAccessibilityService"
             android:exported="true"
             android:label="@string/app_name"
+            android:process=":gate"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -63,7 +64,7 @@
         </service>
 
         <service
-            android:name="com.vyzorix.mini.MiniMessagingService"
+            android:name="com.vyzorix.mini.VyzorixMessagingService"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />

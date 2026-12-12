@@ -644,8 +644,12 @@ class DeviceMetricsCollector(
         val headroom =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
+                    // getThermalHeadroom returns NaN on platforms that cannot
+                    // compute it (the Nokia C22 is one). NaN is not JSON, so a
+                    // non-finite reading is reported as zero instead.
                     (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
                         ?.getThermalHeadroom(THERMAL_HEADROOM_SECONDS)
+                        ?.takeIf { it.isFinite() }
                         ?.toDouble() ?: 0.0
                 } catch (_: Exception) {
                     0.0
