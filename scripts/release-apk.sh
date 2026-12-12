@@ -15,7 +15,7 @@
 #   --server-key PEM        the pinned server public key, literal
 #   --server-key-file PATH  a PEM file to read the key from
 #   --cloud-url URL         the server base URL compiled into the app
-#   --repo OWNER/REPO       release target (default: this repo)
+#   --repo OWNER/REPO       release target (default: VinnsEdesigner/gz-_ASSETS)
 #   --dry-run               build and stage the release, but do not publish
 #   --skip-tests            do not run the gate before building
 #   --notes-file PATH       release body/changelog to publish
@@ -298,6 +298,24 @@ fi
 # ---------------------------------------------------------------- publish
 log "preparing the release"
 TAG="${TAG:-app-v${VERSION_NAME}}"
+
+# The OTA server resolves the current agent build from the newest release's
+# version.json in the asset repo (the same repo devices fetch the rootfs from),
+# so that is the default target. Override with --repo.
+REPO="${REPO:-${ASSET_REPO}}"
+
+python3 - "${STAGE}/version.json" "${VERSION_NAME}" "${VERSION_CODE}" "${APK_NAME}" "${APK}" <<'PYEOF'
+import hashlib, json, os, sys
+path, version, code, filename, apk = sys.argv[1:6]
+digest = hashlib.sha256()
+with open(apk, "rb") as f:
+    for chunk in iter(lambda: f.read(1 << 20), b""):
+        digest.update(chunk)
+json.dump({"version": version, "apk_filename": filename, "apk_sha256": digest.hexdigest(),
+           "version_code": int(code), "apk_size_bytes": os.path.getsize(apk)},
+          open(path, "w"), indent=2)
+PYEOF
+info "wrote ${STAGE}/version.json"
 ( cd "${STAGE}" && sha256sum "${APK_NAME}" "${MINI_APK_NAME}" > SHA256SUMS )
 cat "${STAGE}/SHA256SUMS"
 
@@ -322,7 +340,7 @@ if command -v gh >/dev/null 2>&1; then
   # became "latest" every fresh install would 404 fetching its userspace.
   # GitHub only moves the "latest" pointer when a release is created; the assets
   # repo is shared with the rootfs releases, so the APK must never claim it.
-  gh release create "${TAG}" "${APK}" "${MINI_APK}" "${STAGE}/SHA256SUMS" \
+  gh release create "${TAG}" "${APK}" "${MINI_APK}" "${STAGE}/SHA256SUMS" "${STAGE}/version.json" \
     --title "Vyzorix agent v${VERSION_NAME}" \
     --notes "${NOTES}" \
     --latest=false \
@@ -343,7 +361,7 @@ PY
 )")"
   upload_url="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["upload_url"].split("{")[0])' "${release_json}")"
 
-  for f in "${APK}" "${MINI_APK}" "${STAGE}/SHA256SUMS"; do
+  for f in "${APK}" "${MINI_APK}" "${STAGE}/SHA256SUMS" "${STAGE}/version.json"; do
     name="$(basename "$f")"
     curl -fsSL -X POST "${upload_url}?name=${name}" \
       -H "Authorization: Bearer ${token}" \
