@@ -23,7 +23,11 @@ class MiniService : Service() {
             .onFailure { Log.e(TAG, "cloud link start failed", it) }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int = START_STICKY
 
     override fun onDestroy() {
         runCatching { CloudLinkProvider.get()?.stop() }
@@ -34,13 +38,19 @@ class MiniService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL, "Vyzorix", NotificationManager.IMPORTANCE_LOW)
+            val channel =
+                NotificationChannel(
+                    CHANNEL,
+                    "Vyzorix",
+                    NotificationManager.IMPORTANCE_LOW,
+                )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(): Notification =
-        NotificationCompat.Builder(this, CHANNEL)
+        NotificationCompat
+            .Builder(this, CHANNEL)
             .setContentTitle("Vyzorix")
             .setContentText("Running in the background")
             .setSmallIcon(android.R.drawable.stat_notify_sync)

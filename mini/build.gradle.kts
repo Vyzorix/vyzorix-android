@@ -10,14 +10,21 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
-fun prop(name: String, env: String): String =
-    (findProperty(name) as String?) ?: System.getenv(env) ?: ""
+fun prop(
+    name: String,
+    env: String,
+): String = (findProperty(name) as String?) ?: System.getenv(env) ?: ""
 
 fun cloudBaseUrl(): String = prop("cloudBaseUrl", "VYZORIX_CLOUD_URL")
+
 fun serverPublicKey(): String = prop("serverPublicKey", "VYZORIX_SERVER_KEY")
+
 fun appCheckDebugToken(): String = prop("appCheckDebugToken", "VYZORIX_APP_CHECK_DEBUG_TOKEN")
-fun signingValue(property: String, env: String): String? =
-    (findProperty(property) as String?) ?: System.getenv(env)
+
+fun signingValue(
+    property: String,
+    env: String,
+): String? = (findProperty(property) as String?) ?: System.getenv(env)
 
 fun releaseKeystoreFile(): File? =
     signingValue("keystoreFile", "VYZORIX_KEYSTORE_FILE")
@@ -25,6 +32,7 @@ fun releaseKeystoreFile(): File? =
         ?.takeIf { it.isFile }
 
 fun miniVersionCode(): Int = (findProperty("miniVersionCode") as String?)?.toInt() ?: 1
+
 fun miniVersionName(): String = (findProperty("miniVersionName") as String?) ?: "0.0.1-mini"
 
 android {

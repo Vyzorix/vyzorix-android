@@ -12,7 +12,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:node="remove" />
+    <!-- :cloud-connector declares this system-only permission for the full agent.
+         The mini strips it from the merged manifest, so the ProtectedPermissions
+         check does not apply to this removal. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions"
+        tools:node="remove" />
 
     <queries>
         <intent>
@@ -58,7 +64,7 @@
         </service>
 
         <service
-            android:name="com.vyzorix.mini.MiniMessagingService"
+            android:name="com.vyzorix.mini.VyzorixMessagingService"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
