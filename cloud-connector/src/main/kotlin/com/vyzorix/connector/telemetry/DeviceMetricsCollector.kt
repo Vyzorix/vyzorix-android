@@ -256,6 +256,9 @@ class DeviceMetricsCollector(
     private var lastContainerTx: Long = 0
 
     private companion object {
+        /** How long a one-shot location fix may take before the report moves on. */
+        const val LOCATION_FIX_TIMEOUT_SECONDS = 4L
+
         /** Window the platform averages thermal headroom over. */
         const val THERMAL_HEADROOM_SECONDS = 10
 
@@ -644,8 +647,12 @@ class DeviceMetricsCollector(
         val headroom =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
+                    // getThermalHeadroom returns NaN on platforms that cannot
+                    // compute it (the Nokia C22 is one). NaN is not JSON, so a
+                    // non-finite reading is reported as zero instead.
                     (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
                         ?.getThermalHeadroom(THERMAL_HEADROOM_SECONDS)
+                        ?.takeIf { it.isFinite() }
                         ?.toDouble() ?: 0.0
                 } catch (_: Exception) {
                     0.0
@@ -1057,7 +1064,10 @@ class DeviceMetricsCollector(
                 best = location
             }
         }
-        val location = best ?: return LocationMetrics()
+        // No last-known fix is common on a phone whose location has only just been
+        // enabled, or where no other app has asked for updates. Ask for one current
+        // fix rather than reporting nothing.
+        val location = best ?: currentFix(manager) ?: return LocationMetrics()
         val (country, area) = reverseGeocode(location.latitude, location.longitude)
         return LocationMetrics(
             available = true,
@@ -1069,6 +1079,58 @@ class DeviceMetricsCollector(
             area = area,
             at = location.time,
         )
+    }
+
+    /**
+     * One current fix, bounded by a timeout.
+     *
+     * [LocationManager.getLastKnownLocation] is empty until some app requests updates,
+     * so a device that has just had location enabled reports nothing. A single request
+     * fills that gap without subscribing to a stream.
+     */
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun currentFix(manager: LocationManager): android.location.Location? {
+        val provider =
+            listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                .firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+                ?: return null
+
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var fix: android.location.Location? = null
+
+        val listener =
+            object : android.location.LocationListener {
+                override fun onLocationChanged(location: android.location.Location) {
+                    fix = location
+                    latch.countDown()
+                }
+
+                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+
+                override fun onProviderEnabled(provider: String) = Unit
+
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                manager.getCurrentLocation(provider, null, context.mainExecutor) { location ->
+                    fix = location
+                    latch.countDown()
+                }
+            } else {
+                manager.requestSingleUpdate(provider, listener, android.os.Looper.getMainLooper())
+            }
+            latch.await(LOCATION_FIX_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Exception) {
+            // Permission revoked mid-read, provider gone, or interrupted: no fix.
+        } finally {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                runCatching { manager.removeUpdates(listener) }
+            }
+        }
+
+        return fix
     }
 
     /** Best-effort reverse geocode; an unavailable service leaves both empty. */

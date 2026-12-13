@@ -7,7 +7,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -28,12 +27,12 @@
     </queries>
 
     <!-- The full-agent components are merged in from :cloud-connector -> :android-core.
-         Strip them: the mini runs its own headless service and boot receiver. -->
+         Strip them: the mini runs its own headless service and accessibility gate. -->
 
     <application
         android:name="com.vyzorix.mini.MiniApplication"
         android:allowBackup="false"
-        android:label="Vyzorix"
+        android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light">
@@ -43,16 +42,23 @@
     <receiver android:name="com.vyzorix.service.DeviceBootHook" tools:node="remove" />
     <receiver android:name="com.vyzorix.service.VyzorixDeviceAdminReceiver" tools:node="remove" />
 
-        <activity
-            android:name="com.vyzorix.mini.MiniActivity"
+        <!-- The enable-gate. There is deliberately no launcher activity: the mini
+             cannot be opened as an app. The user enables this service in
+             Settings > Accessibility; it posts the "Start Vyzorix" notification,
+             and that notification's action starts MiniService. -->
+        <service
+            android:name="com.vyzorix.agent.VyzorixAccessibilityService"
             android:exported="true"
-            android:label="Vyzorix"
-            android:excludeFromRecents="true">
+            android:label="@string/app_name"
+            android:process=":gate"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
-        </activity>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/mini_accessibility_service" />
+        </service>
 
         <service
             android:name="com.vyzorix.mini.MiniService"
@@ -70,14 +76,6 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-
-        <receiver
-            android:name="com.vyzorix.mini.MiniBootReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

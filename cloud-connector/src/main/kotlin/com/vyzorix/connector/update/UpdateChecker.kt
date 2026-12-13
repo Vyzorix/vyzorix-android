@@ -87,13 +87,20 @@ class UpdateChecker(
         }
 
         // Already offered this exact build and the install did not happen (the user
-        // has not tapped yet, or declined). Re-offering means re-downloading tens of
-        // megabytes on every reconnect, which is the data leak this guards. The staged
-        // APK is still on disk; the user installs it when they are ready.
+        // has not tapped yet, declined, or the app restarted and lost the standing
+        // prompt). Never re-download — but re-post the install offer for the staged,
+        // verified APK so the prompt comes back after a restart.
         if (check.versionCode == offeredVersionCode) {
-            Log.d(TAG, "update ${check.version} already offered; not re-downloading")
+            val staged = File(stagingDir, check.apkFilename)
+            if (staged.isFile && client.matches(check, staged)) {
+                Log.i(TAG, "re-offering the staged install for ${check.version}")
+                if (installer.install(staged, check.version)) {
+                    onInstalling(check)
+                }
 
-            return
+                return
+            }
+            Log.d(TAG, "update ${check.version} staged apk missing; re-downloading")
         }
 
         onUpdateFound(check)

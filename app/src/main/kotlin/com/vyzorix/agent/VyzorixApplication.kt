@@ -1,6 +1,7 @@
 package com.vyzorix.agent
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
@@ -37,6 +38,11 @@ private const val READ_TIMEOUT_MS = 120_000
 class VyzorixApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+
+        // The accessibility gate runs in its own process so a container/proot crash
+        // cannot take the gate (and the accessibility grant) with it. That process
+        // needs none of this: no Firebase, no container config, no cloud factory.
+        if (isGateProcess()) return
 
         // The status preset reports the last connectivity probe. The probe needs
         // OkHttp and the build config, so it lives here and the connector asks for
@@ -173,8 +179,12 @@ class VyzorixApplication : Application() {
         Log.i(TAG, "cloud connection factory installed")
     }
 
+    private fun isGateProcess(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && getProcessName().endsWith(GATE_PROCESS)
+
     private companion object {
         const val TAG = "VyzorixApplication"
         const val FCM_TOKEN_TIMEOUT_SECONDS = 15L
+        const val GATE_PROCESS = ":gate"
     }
 }
