@@ -804,6 +804,9 @@ class VyzorixForegroundService : Service() {
         /** The terminal port of the running service, or null when it is not up. */
         fun terminalPortOrNull(): PtySessionPort? = instance?.terminalPort
 
+        /** Whether the agent service is up. Used before posting the start state. */
+        fun isRunning(): Boolean = instance != null
+
         /**
          * Prefix for a terminal's tmux session name.
          *

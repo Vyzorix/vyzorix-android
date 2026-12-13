@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import com.vyzorix.permissions.PermissionRegistry
+import com.vyzorix.service.DeviceNotification
+import com.vyzorix.service.VyzorixForegroundService
 
 /**
  * The launcher is a one-time setup hop, not a screen.
@@ -72,6 +74,14 @@ class LaunchActivity : Activity() {
     }
 
     private fun openAccessibilitySettingsAndFinish() {
+        // The accessibility grant is not a precondition for running: the start action
+        // in this notification is a user gesture, so post it now and let the user
+        // start the agent even while the OS still withholds the restricted-settings
+        // switch.
+        if (!VyzorixForegroundService.isRunning()) {
+            DeviceNotification(this).needsStart(accessibility = !LauncherIcon.isArmed(this))
+        }
+
         val opened =
             runCatching {
                 startActivity(
