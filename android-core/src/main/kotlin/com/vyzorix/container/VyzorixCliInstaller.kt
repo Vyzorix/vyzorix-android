@@ -99,6 +99,17 @@ class VyzorixCliInstaller(
     fun expectedMarker(): String = installKey()
 
     /**
+     * Whether this build can install a CLI at all.
+     *
+     * A bundled archive always can. A download can only when the base URL, ABI and
+     * checksum are all configured — an unverified download is refused. Used to decide
+     * whether a supervisor from an older build should be replaced or kept.
+     */
+    fun canInstall(): Boolean =
+        hasBundledAsset() ||
+            (baseUrl.isNotEmpty() && abi.isNotEmpty() && expectedSha256.isNotEmpty())
+
+    /**
      * What the marker records: the ABI plus a value that changes when the binaries do.
      *
      * For a bundled archive that value is the archive's **length**. The ABI alone is

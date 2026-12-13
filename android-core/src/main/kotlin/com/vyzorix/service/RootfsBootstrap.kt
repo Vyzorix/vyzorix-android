@@ -88,24 +88,42 @@ object RootfsBootstrap {
      * marker check. Blocking I/O on a first install, so not the main thread.
      */
     fun ensureVyzorixCli(context: Context): Boolean {
-        // The overlay is the installed state. Checking it first makes a re-run
-        // idempotent even when the build's expected checksum changed or is empty:
-        // the supervisor binary already on disk is what the service needs.
-        if (ProotLauncher.hasSupervisor(context)) {
+        val config = ContainerConfig.get()
+
+        val installer =
+            VyzorixCliInstaller(
+                context = context,
+                // The bundled asset when the build has it; the release otherwise. The
+                // checksum is required for the download path — a fetched archive has no APK
+                // signature over it, so an unverified one is refused.
+                download = config?.open,
+                baseUrl = config?.baseUrl.orEmpty(),
+                abi = config?.bundledAbi.orEmpty(),
+                expectedSha256 = config?.vyzorixCliSha256.orEmpty(),
+            )
+
+        // The marker, not the supervisor's presence, is what says "this build is
+        // installed". Checking only for the binary meant a device kept the first CLI it
+        // ever installed: the fs API added later never arrived, and every filesystem
+        // call failed on the device with "op 'fs.list' requires a name".
+        if (installer.isInstalled()) {
             return true
         }
 
-        val config = ContainerConfig.get()
+        // A supervisor from an older build is replaced when this build can install one.
+        // When it cannot (no bundled archive and no checksum), keep what is there rather
+        // than reporting the device unconfigured.
+        if (ProotLauncher.hasSupervisor(context) && !installer.canInstall()) {
+            return true
+        }
 
-        return VyzorixCliInstaller(
-            context = context,
-            // The bundled asset when the build has it; the release otherwise. The
-            // checksum is required for the download path — a fetched archive has no APK
-            // signature over it, so an unverified one is refused.
-            download = config?.open,
-            baseUrl = config?.baseUrl.orEmpty(),
-            abi = config?.bundledAbi.orEmpty(),
-            expectedSha256 = config?.vyzorixCliSha256.orEmpty(),
-        ).ensureInstalled()
+        val installed = installer.ensureInstalled()
+        // An upgrade that failed (a missing release asset, a bad checksum) must not
+        // turn a working device into an unconfigured one: keep the supervisor it had.
+        if (!installed && ProotLauncher.hasSupervisor(context)) {
+            return true
+        }
+
+        return installed
     }
 }
