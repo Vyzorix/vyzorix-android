@@ -1,5 +1,7 @@
 package com.vyzorix.agent
 
+import android.app.Notification
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -32,6 +34,34 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         if (VyzorixForegroundService.isRunning()) return
 
-        DeviceNotification(context).needsStart(accessibility = !LauncherIcon.isArmed(context))
+        DeviceNotification(context).needsStart(
+            accessibility = !LauncherIcon.isArmed(context),
+            permissionsAction = permissionsAction(context),
+        )
+    }
+
+    /**
+     * The "Grant permissions" action, when a runtime grant the agent needs is missing.
+     *
+     * A device started from the notification never opens the launcher, so the runtime
+     * dialogs the launcher would show never appear; location and the other dangerous
+     * APIs stay denied forever. The action opens the launcher in its permissions-only
+     * mode, which asks for the same list and then finishes.
+     */
+    private fun permissionsAction(context: Context): Notification.Action? {
+        if (RuntimePermissions.missing(context).isEmpty()) return null
+
+        val intent =
+            Intent(context, LaunchActivity::class.java)
+                .putExtra(LaunchActivity.EXTRA_PERMISSIONS_ONLY, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pending = PendingIntent.getActivity(context, PERMISSIONS_REQUEST_CODE, intent, flags)
+
+        return Notification.Action.Builder(null, "Grant permissions", pending).build()
+    }
+
+    private companion object {
+        const val PERMISSIONS_REQUEST_CODE = 6
     }
 }

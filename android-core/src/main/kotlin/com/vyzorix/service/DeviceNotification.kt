@@ -54,12 +54,17 @@ class DeviceNotification(
      * a long time to offer the restricted-settings switch, so the agent should not
      * sit idle waiting for it.
      */
-    fun needsStart(accessibility: Boolean = false) {
+    fun needsStart(
+        accessibility: Boolean = false,
+        permissionsAction: Notification.Action? = null,
+    ) {
         val text =
-            if (accessibility) {
-                "Ready. Tap Start Vyzorix — accessibility is optional and can be enabled later."
-            } else {
-                "Not running. Tap Start Vyzorix to begin."
+            when {
+                permissionsAction != null ->
+                    "Ready. Grant permissions so the agent can read location and device state, then Start Vyzorix."
+                accessibility ->
+                    "Ready. Tap Start Vyzorix — accessibility is optional and can be enabled later."
+                else -> "Not running. Tap Start Vyzorix to begin."
             }
         val builder =
             base()
@@ -70,13 +75,17 @@ class DeviceNotification(
 
         // Offer the admin grant only while it is not held: the action opens the
         // system's "Activate device admin app?" screen, which is the only way to grant
-        // it, and it is noise once granted.
+        // it, and it is noise once granted. The permissions action takes its slot when
+        // it is present — Android shows three actions, and a missing runtime grant is
+        // the one that stops telemetry working.
         val policy = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
         val isAdmin =
             policy?.isAdminActive(
                 ComponentName(context.packageName, VyzorixDeviceAdminReceiver::class.java.name),
             ) ?: false
-        if (!isAdmin) {
+        if (permissionsAction != null) {
+            builder.addAction(permissionsAction)
+        } else if (!isAdmin) {
             builder.addAction(adminAction())
         }
         if (accessibility) {

@@ -1110,11 +1110,24 @@ class DeviceMetricsCollector(
      */
     @Suppress("DEPRECATION", "MissingPermission")
     private fun currentFix(manager: LocationManager): android.location.Location? {
-        val provider =
+        val providers =
             listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
-                .firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
-                ?: return null
+                .filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
 
+        // Try each enabled provider: a network provider with no fix (no Wi-Fi/cell
+        // location, or a cold cache) must not stop GPS from being asked.
+        for (provider in providers) {
+            requestFix(manager, provider)?.let { return it }
+        }
+
+        return null
+    }
+
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun requestFix(
+        manager: LocationManager,
+        provider: String,
+    ): android.location.Location? {
         val latch = java.util.concurrent.CountDownLatch(1)
         var fix: android.location.Location? = null
 

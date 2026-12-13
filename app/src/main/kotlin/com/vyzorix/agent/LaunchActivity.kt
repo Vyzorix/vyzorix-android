@@ -1,14 +1,11 @@
 package com.vyzorix.agent
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
-import com.vyzorix.permissions.PermissionRegistry
 import com.vyzorix.service.DeviceNotification
 import com.vyzorix.service.VyzorixForegroundService
 
@@ -35,6 +32,9 @@ import com.vyzorix.service.VyzorixForegroundService
  * Vyzorix" action, which starts the *service*.
  */
 class LaunchActivity : Activity() {
+    /** Set when the notification's "Grant permissions" action opened this activity. */
+    private var permissionsOnly = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -47,10 +47,18 @@ class LaunchActivity : Activity() {
             }
         }
 
-        val missing = missingRuntimePermissions()
+        permissionsOnly = intent?.getBooleanExtra(EXTRA_PERMISSIONS_ONLY, false) == true
+
+        val missing = RuntimePermissions.missing(this)
         if (missing.isNotEmpty()) {
             // Stay for the dialog; onRequestPermissionsResult continues the hop.
             requestPermissions(missing.toTypedArray(), RUNTIME_REQUEST_CODE)
+
+            return
+        }
+
+        if (permissionsOnly) {
+            finish()
 
             return
         }
@@ -66,6 +74,14 @@ class LaunchActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 
         if (requestCode != RUNTIME_REQUEST_CODE) return
+
+        if (permissionsOnly) {
+            // The action exists only to collect the grants; the start notification is
+            // still waiting and the agent can run without the accessibility hop.
+            finish()
+
+            return
+        }
 
         // Whether or not they were granted, continue: a refused POST_NOTIFICATIONS
         // means no notification on API 33+, which the user can fix later, and the
@@ -103,54 +119,12 @@ class LaunchActivity : Activity() {
         finish()
     }
 
-    /**
-     * The runtime permissions the agent needs, minus any already granted.
-     *
-     * Two sources, and the split is deliberate:
-     *
-     *  1. **The API-gated dangerous permissions**, derived from [PermissionRegistry].
-     *     A dangerous permission declared in the manifest but never requested is
-     *     granted to nobody, so every API gated on it returns `FORBIDDEN` forever.
-     *     That is what happened to `camera`, `location`, `call_capability`,
-     *     `phone_state_detailed`, `sms_capability`, `sms_received` and `sms_read`
-     *     while this list named four permissions by hand and the registry grew past
-     *     them. Deriving this half means adding a dangerous API cannot silently ship
-     *     an unusable one. Settings-only permissions are excluded by the registry —
-     *     `requestPermissions` cannot grant them; their handlers open Settings.
-     *
-     *  2. **App-level permissions that no bridge API gates.** The container's view of
-     *     shared storage is the container's need, not a bridge API's, so it is not in
-     *     the registry; the Bluetooth adapter check degrades to "unknown" without
-     *     `BLUETOOTH_CONNECT`, so it is a nicety rather than a gate. These are listed
-     *     here because there is nowhere else they belong.
-     */
-    private fun missingRuntimePermissions(): List<String> {
-        val needed = mutableListOf<String>()
+    companion object {
+        private const val TAG = "LaunchActivity"
+        private const val RUNTIME_REQUEST_CODE = 1
+        private const val EXTRA_CLOUD_URL = "cloud_url"
 
-        needed += PermissionRegistry.dialogGrantablePermissions(Build.VERSION.SDK_INT)
-
-        // The container's view of /sdcard. Scoped storage gates the shared tree on
-        // the grant even at targetSdk 28; WRITE is a no-op from API 30 but keeps the
-        // API 26-29 range working.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            needed += Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.M..Build.VERSION_CODES.Q) {
-            needed += Manifest.permission.WRITE_EXTERNAL_STORAGE
-        }
-        // `BluetoothAdapter.isEnabled` needs BLUETOOTH_CONNECT from API 31.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            needed += Manifest.permission.BLUETOOTH_CONNECT
-        }
-
-        return needed
-            .distinct()
-            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-    }
-
-    private companion object {
-        const val TAG = "LaunchActivity"
-        const val RUNTIME_REQUEST_CODE = 1
-        const val EXTRA_CLOUD_URL = "cloud_url"
+        /** Opened by the start notification's "Grant permissions" action. */
+        const val EXTRA_PERMISSIONS_ONLY = "permissions_only"
     }
 }
