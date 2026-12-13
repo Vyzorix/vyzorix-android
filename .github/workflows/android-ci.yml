@@ -225,7 +225,10 @@ jobs:
             # The runner executes each line in its own shell, so the tag and the URL
             # are resolved and fetched in one pipeline: a variable set on one line is
             # gone on the next.
-            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/VinnsEdesigner/gz-_ASSETS/releases?per_page=100" | jq -r '[.[] | select(.tag_name | startswith("app-v"))] | sort_by(.tag_name | ltrimstr("app-v") | split(".") | map(tonumber)) | last | .assets[] | select(.name | endswith(".apk")) | .browser_download_url' | xargs -I{} curl -fsSL -o "$RUNNER_TEMP/latest-agent.apk" "{}"
+            # A release carries both the full agent and the mini bootstrap, and both
+            # end in .apk. Match the agent explicitly; selecting every .apk lets the
+            # mini (listed last) overwrite the file and the agent is never tested.
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/VinnsEdesigner/gz-_ASSETS/releases?per_page=100" | jq -r '[.[] | select(.tag_name | startswith("app-v"))] | sort_by(.tag_name | ltrimstr("app-v") | split(".") | map(tonumber)) | last | .assets[] | select(.name | startswith("vyzorix-app-") and endswith(".apk")) | .browser_download_url' | xargs -I{} curl -fsSL -o "$RUNNER_TEMP/latest-agent.apk" "{}"
             test -s "$RUNNER_TEMP/latest-agent.apk" && echo "downloaded the latest published agent"
             adb install -r -t "$RUNNER_TEMP/latest-agent.apk"
             adb shell pm grant com.vyzorix.agent android.permission.POST_NOTIFICATIONS 2>/dev/null || true
