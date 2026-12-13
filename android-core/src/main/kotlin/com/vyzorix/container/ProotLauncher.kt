@@ -90,7 +90,29 @@ object ProotLauncher {
      * device without `/oem` or `/product` gets a shorter list rather than a dead
      * entry — the same rule the shared-storage bind follows.
      */
-    private val ANDROID_TREES = listOf("/system", "/vendor", "/product", "/odm", "/oem")
+    /**
+     * The host's read-only Android trees, exposed under [ANDROID_ROOT_IN_CONTAINER].
+     *
+     * These are the trees a stock device makes world-readable; a container process
+     * runs as the app's uid, so it can read exactly what the app can. Every entry is
+     * a separate `-b`, which is why adding one here makes it appear in the console's
+     * file tree with no other change. Entries that do not exist on a device are
+     * filtered out by [androidBinds].
+     */
+    private val ANDROID_TREES =
+        listOf(
+            "/system",
+            "/system_ext",
+            "/system_dlkm",
+            "/vendor",
+            "/vendor_dlkm",
+            "/product",
+            "/odm",
+            "/oem",
+            "/apex",
+            "/data/app",
+            "/storage",
+        )
 
     /**
      * proot's scratch directory, app-private.
@@ -324,7 +346,13 @@ object ProotLauncher {
      * already-filtered list, so the mapping is exercised with real inputs.
      */
     internal fun androidBindsFor(trees: List<String>): List<String> =
-        trees.map { "$it:$ANDROID_ROOT_IN_CONTAINER/${File(it).name}" }
+        trees.map { tree ->
+            // Nested trees are flattened (`/data/app` → `data-app`) so the guest name
+            // says where it came from instead of collapsing to a bare `app`.
+            val name = tree.trim('/').replace('/', '-')
+
+            "$tree:$ANDROID_ROOT_IN_CONTAINER/$name"
+        }
 
     /**
      * proot's scratch dir, created.
