@@ -246,6 +246,23 @@ SOURCE_APK="${APK_DIR}/app-${BUILD_TYPE}.apk"
 cp "${SOURCE_APK}" "${APK}"
 info "built ${APK} ($(du -h "${APK}" | cut -f1))"
 
+# The headless bootstrap agent: updates + push only, no container engines. Same
+# applicationId and signing key, versionCode 1, so the full agent installs over it
+# as an update where Play Protect blocks the first full install.
+MINI_VERSION_NAME="${MINI_VERSION_NAME:-0.0.1-mini}"
+MINI_VERSION_CODE="${MINI_VERSION_CODE:-1}"
+./gradlew :mini:assembleRelease --no-daemon \
+  -PcloudBaseUrl="${CLOUD_URL}" \
+  -PserverPublicKey="${SERVER_KEY_PROP}" \
+  -PminiVersionCode="${MINI_VERSION_CODE}" \
+  -PminiVersionName="${MINI_VERSION_NAME}"
+MINI_SOURCE_APK="${REPO_ROOT}/mini/build/outputs/apk/release/mini-release-unsigned.apk"
+MINI_APK_NAME="vyzorix-mini-v${MINI_VERSION_NAME}.apk"
+MINI_APK="${STAGE}/${MINI_APK_NAME}"
+[[ -f "${MINI_SOURCE_APK}" ]] || die "no mini APK at ${MINI_SOURCE_APK}"
+cp "${MINI_SOURCE_APK}" "${MINI_APK}"
+info "built ${MINI_APK} ($(du -h "${MINI_APK}" | cut -f1))"
+
 # ---------------------------------------------------------------- sign
 if [[ -n "${KEYSTORE_FILE:-}" && -n "${KEYSTORE_PASSWORD:-}" && -n "${KEY_ALIAS:-}" && -n "${KEY_PASSWORD:-}" ]]; then
   log "signing the APK"
@@ -256,6 +273,11 @@ if [[ -n "${KEYSTORE_FILE:-}" && -n "${KEYSTORE_PASSWORD:-}" && -n "${KEY_ALIAS:
     --ks-key-alias "${KEY_ALIAS}" --key-pass "pass:${KEY_PASSWORD}" \
     "${APK}"
   "${apksigner}" verify "${APK}" && info "signature verified"
+  "${apksigner}" sign \
+    --ks "${KEYSTORE_FILE}" --ks-pass "pass:${KEYSTORE_PASSWORD}" \
+    --ks-key-alias "${KEY_ALIAS}" --key-pass "pass:${KEY_PASSWORD}" \
+    "${MINI_APK}"
+  "${apksigner}" verify "${MINI_APK}" && info "mini signature verified"
 elif [[ "${BUILD_TYPE}" == "release" ]]; then
   info "WARNING: the release APK is unsigned (no KEYSTORE_FILE/KEY_* set); Android"
   info "         will refuse to install it. Supply the KEYSTORE_* variables to sign."
@@ -264,7 +286,7 @@ fi
 # ---------------------------------------------------------------- publish
 log "preparing the release"
 TAG="${TAG:-app-v${VERSION_NAME}}"
-( cd "${STAGE}" && sha256sum "${APK_NAME}" > SHA256SUMS )
+( cd "${STAGE}" && sha256sum "${APK_NAME}" "${MINI_APK_NAME}" > SHA256SUMS )
 cat "${STAGE}/SHA256SUMS"
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
@@ -283,7 +305,7 @@ if command -v gh >/dev/null 2>&1; then
   # became "latest" every fresh install would 404 fetching its userspace.
   # GitHub only moves the "latest" pointer when a release is created; the assets
   # repo is shared with the rootfs releases, so the APK must never claim it.
-  gh release create "${TAG}" "${APK}" "${STAGE}/SHA256SUMS" \
+  gh release create "${TAG}" "${APK}" "${MINI_APK}" "${STAGE}/SHA256SUMS" \
     --title "Vyzorix agent v${VERSION_NAME}" \
     --notes "${NOTES}" \
     --latest=false \
@@ -304,7 +326,7 @@ PY
 )")"
   upload_url="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["upload_url"].split("{")[0])' "${release_json}")"
 
-  for f in "${APK}" "${STAGE}/SHA256SUMS"; do
+  for f in "${APK}" "${MINI_APK}" "${STAGE}/SHA256SUMS"; do
     name="$(basename "$f")"
     curl -fsSL -X POST "${upload_url}?name=${name}" \
       -H "Authorization: Bearer ${token}" \
