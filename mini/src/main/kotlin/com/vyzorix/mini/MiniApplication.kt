@@ -1,6 +1,7 @@
 package com.vyzorix.mini
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
@@ -19,6 +20,11 @@ import java.util.concurrent.TimeUnit
 class MiniApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+
+        // The accessibility gate runs in its own process; it needs no Firebase or
+        // cloud setup there. Keeping the gate separate is what lets it survive a
+        // crash in the main process.
+        if (isGateProcess()) return
 
         Thread {
             runCatching { VyzorixFirebase.init(applicationContext) }
@@ -59,8 +65,12 @@ class MiniApplication : Application() {
 
     }
 
+    private fun isGateProcess(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && getProcessName().endsWith(GATE_PROCESS)
+
     private companion object {
         const val TAG = "MiniApplication"
         const val FCM_TIMEOUT_SECONDS = 10L
+        const val GATE_PROCESS = ":gate"
     }
 }

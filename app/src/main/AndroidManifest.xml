@@ -252,6 +252,7 @@
             android:name="com.vyzorix.agent.VyzorixAccessibilityService"
             android:exported="true"
             android:label="Vyzorix"
+            android:process=":gate"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

@@ -166,7 +166,13 @@ class VyzorixForegroundService : Service() {
             // running it on the main thread ANR'd the service ("executing service").
             // The service is already promoted by startForeground() above, so the body
             // belongs on its own thread.
-            Thread { start() }.apply { name = "vyzorix-start" }.start()
+            Thread {
+                // A container/proot failure must not take the process down: the
+                // accessibility gate lives in its own process now, but the main
+                // process also carries the cloud link and must stay alive.
+                runCatching { start() }
+                    .onFailure { Log.e(TAG, "service start failed", it) }
+            }.apply { name = "vyzorix-start" }.start()
         }
 
         return START_STICKY
@@ -237,6 +243,10 @@ class VyzorixForegroundService : Service() {
                             startSupervisor()
                         }
                     }
+                } catch (t: Throwable) {
+                    // A failed unpack/proot start leaves the device bridge-only; it must
+                    // not kill the process (and with it the cloud link and the gate).
+                    Log.e(TAG, "container install failed", t)
                 } finally {
                     // The shell is up (or the bundled unpack failed). Either way nothing
                     // more is *waited on*, so the notification comes down now; the
@@ -306,7 +316,10 @@ class VyzorixForegroundService : Service() {
         // kills. The service is promoted first; the cloud link follows.
         val port = buildTerminalPort()
         Thread {
-            val link = CloudLinkProvider.getOrCreate()
+            val link =
+                runCatching { CloudLinkProvider.getOrCreate() }
+                    .onFailure { Log.e(TAG, "could not build the cloud link", it) }
+                    .getOrNull()
             cloudLink = link
             if (link == null) {
                 // Bridge-only: a build with no cloud config, or one whose anchor would
@@ -317,10 +330,12 @@ class VyzorixForegroundService : Service() {
                 return@Thread
             }
 
-            Log.i(TAG, "starting the cloud link")
-            link.registerApis(router)
-            link.attachPtyPort(port)
-            link.start()
+            runCatching {
+                Log.i(TAG, "starting the cloud link")
+                link.registerApis(router)
+                link.attachPtyPort(port)
+                link.start()
+            }.onFailure { Log.e(TAG, "cloud link start failed", it) }
         }.apply { name = "vyzorix-cloud" }.start()
 
         Log.i(TAG, "service started")

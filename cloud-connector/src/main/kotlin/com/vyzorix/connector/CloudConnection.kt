@@ -340,7 +340,14 @@ class CloudConnection(
      * early: the enroll path owns the notification for an unclaimed device.
      */
     private fun reconcileNotificationFromStoredConfig() {
-        val config = configStore.current() ?: return
+        val config = configStore.current()
+        if (config == null) {
+            // Connected but unconfigured: say so rather than leaving "Starting…"
+            // on screen, which reads as a hang.
+            notification.waitingForConfig()
+
+            return
+        }
 
         notification.running(config.name, networkUp = connectivityUp())
     }
@@ -902,6 +909,7 @@ class CloudConnection(
             applyApps(config)
         } catch (e: ConfigError) {
             Log.w(TAG, "refused a config: ${e.message}")
+            notification.configRefused(e.message.orEmpty())
         }
     }
 

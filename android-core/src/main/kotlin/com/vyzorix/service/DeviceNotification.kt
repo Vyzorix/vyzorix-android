@@ -97,6 +97,44 @@ class DeviceNotification(
     }
 
     /**
+     * The device is connected but holds no configuration yet.
+     *
+     * "Starting…" is the state between promotion and the first config. A claimed
+     * device that keeps reconnecting without one sat there forever with no way to
+     * tell "still booting" from "the server has not configured me", so the state is
+     * named once the socket is up.
+     */
+    fun waitingForConfig() {
+        val text = "Connected. Waiting for the server to send this device's configuration."
+        post(
+            base()
+                .setContentTitle("Vyzorix — connected")
+                .setContentText(text)
+                .setBigText(text)
+                .build(),
+        )
+    }
+
+    /**
+     * The server issued a config and the device refused it.
+     *
+     * The reason is the verifier's own message (a bad signature, a malformed
+     * document, a refused app), and showing it is the difference between a device
+     * that looks stuck and one that says what is wrong.
+     */
+    fun configRefused(reason: String) {
+        val detail = reason.ifBlank { "no reason reported" }
+        val text = "The configuration was refused: $detail"
+        post(
+            base()
+                .setContentTitle("Vyzorix — configuration refused")
+                .setContentText(text)
+                .setBigText(text)
+                .build(),
+        )
+    }
+
+    /**
      * The "starting" notification as an object, for `startForeground`.
      *
      * The foreground service must hand the system a Notification in the same call that
