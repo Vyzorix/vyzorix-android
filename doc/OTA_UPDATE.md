@@ -27,6 +27,25 @@ Run on every socket connect (the same trigger as telemetry), so a device that ha
 been offline checks as soon as it can reach the server. It is not a poll loop: the
 check is cheap, but the download is not.
 
+## The mini bootstrap
+
+A release publishes two APKs of the same package and signing key: the full agent, and
+a small `-mini` bootstrap (`<version>-mini`, `versionCode` one below the full agent).
+The mini exists because of Play friction and cancelled sideloads: the full agent can
+never ship on Play (it pins `targetSdk 28` so it can execute the container's binaries),
+and a 63–76 MB sideload is where installs are abandoned. A ~12 MB mini installs
+reliably; it enrolls, registers for push, and then installs the full agent over itself
+through this same OTA path. Because the package name and certificate match, the install
+is an in-place update of an already-trusted package — far less friction than a second
+fresh sideload — and the device keeps its keypair, enrollment and pairing code; the
+shared accessibility component name keeps the grant too.
+
+The ordering matters: Android installs over an APK only when the incoming `versionCode`
+is greater, so the mini's code must stay below the full agent's. `scripts/release-apk.sh`
+defaults to `<versionCode>-1` and warns if the ordering is inverted. A mini that is
+never claimed still checks for updates — a device left on a shelf should not ship an old
+bootstrap.
+
 ## Device side
 
 | Piece | What it does |
