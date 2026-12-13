@@ -22,6 +22,7 @@ import android.net.TrafficStats
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.util.Log
 import android.os.Debug
 import android.os.Environment
 import android.os.PowerManager
@@ -256,6 +257,9 @@ class DeviceMetricsCollector(
     private var lastContainerTx: Long = 0
 
     private companion object {
+        /** Log tag for the reason a location read produced no fix. */
+        const val TAG_LOCATION = "VyzorixLocation"
+
         /** How long a one-shot location fix may take before the report moves on. */
         const val LOCATION_FIX_TIMEOUT_SECONDS = 4L
 
@@ -863,10 +867,12 @@ class DeviceMetricsCollector(
 
         var linkDown = capabilities?.linkDownstreamBandwidthKbps ?: 0
         var linkUp = capabilities?.linkUpstreamBandwidthKbps ?: 0
-        val wifi = readWifi()
-        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
-            wifi.linkKbps > 0
-        ) {
+        // connectionInfo returns the last network even after Wi-Fi is turned off, with
+        // rssi -127 and the old SSID. Only report Wi-Fi values when Wi-Fi is the active
+        // transport, or a cellular device reads as a weak Wi-Fi link.
+        val wifiActive = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val wifi = if (wifiActive) readWifi() else Wifi(0, 0, 0, "", "")
+        if (wifiActive && wifi.linkKbps > 0) {
             linkDown = maxOf(linkDown, wifi.linkKbps)
             linkUp = maxOf(linkUp, wifi.linkKbps)
         }
@@ -1038,7 +1044,11 @@ class DeviceMetricsCollector(
         val coarse =
             context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) return LocationMetrics()
+        if (!fine && !coarse) {
+            Log.i(TAG_LOCATION, "no fix: location permission not granted (fine=$fine coarse=$coarse)")
+
+            return LocationMetrics()
+        }
 
         val manager =
             context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -1067,7 +1077,17 @@ class DeviceMetricsCollector(
         // No last-known fix is common on a phone whose location has only just been
         // enabled, or where no other app has asked for updates. Ask for one current
         // fix rather than reporting nothing.
-        val location = best ?: currentFix(manager) ?: return LocationMetrics()
+        val location = best ?: currentFix(manager)
+        if (location == null) {
+            val providers =
+                listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                    .joinToString(",") {
+                        "$it=" + runCatching { manager.isProviderEnabled(it) }.getOrDefault(false)
+                    }
+            Log.i(TAG_LOCATION, "no fix: lastKnown=absent providers=$providers")
+
+            return LocationMetrics()
+        }
         val (country, area) = reverseGeocode(location.latitude, location.longitude)
         return LocationMetrics(
             available = true,
