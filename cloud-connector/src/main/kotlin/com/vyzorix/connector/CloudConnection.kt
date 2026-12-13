@@ -890,6 +890,10 @@ class CloudConnection(
         try {
             val config = configStore.apply(document)
             notification.running(config.name, networkUp = connectivityUp())
+            // Tell the server the base config landed. Only app deploys reported this
+            // before, so a device with no apps looked unconfigured from the server
+            // even after it was running.
+            sendText(DeployReporter.frame(ApplyResult.ok(version)).toJson())
             // A config means the device is claimed, so the pairing code is spent: drop
             // it so the poller stops trying to refresh it.
             pairingCode = null
@@ -910,6 +914,13 @@ class CloudConnection(
         } catch (e: ConfigError) {
             Log.w(TAG, "refused a config: ${e.message}")
             notification.configRefused(e.message.orEmpty())
+            // Report the refusal too: the server logs the reason, and the console can
+            // show a device that is up but not configured with why.
+            sendText(
+                DeployReporter
+                    .frame(ApplyResult.refused(version, "config_refused", e.message.orEmpty()))
+                    .toJson(),
+            )
         }
     }
 
