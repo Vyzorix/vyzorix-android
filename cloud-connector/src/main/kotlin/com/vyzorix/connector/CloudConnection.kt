@@ -185,6 +185,7 @@ class CloudConnection(
     private var containerFs: ContainerFs? = null
     private var ptyPort: PtySessionPort? = null
     private var localServer: LocalDataServer? = null
+    private val localServerRebindScheduled = AtomicBoolean(false)
 
     /** Reports telemetry while the socket is up. Null until the connection starts. */
     private var telemetry: TelemetryReporter? = null
@@ -436,6 +437,9 @@ class CloudConnection(
 
     private companion object {
         const val TAG = "CloudConnection"
+        const val LOCAL_REBIND_ATTEMPTS = 6
+        const val LOCAL_REBIND_FIRST_DELAY_MS = 1_000L
+        const val LOCAL_REBIND_MAX_DELAY_MS = 30_000L
     }
 
     @Suppress("SwallowedException")
@@ -734,7 +738,16 @@ class CloudConnection(
      * browser on this phone; the signed grant, not the socket, is the authority.
      */
     private fun startLocalServer() {
-        if (localServer != null) return
+        val existing = localServer
+        if (existing != null) {
+            // The object exists whether or not it is listening. A bind that failed
+            // once - the previous process still holding 8765 after a framework
+            // restart - must be retried rather than latched, or local mode stays dead
+            // for the life of the process while the device still looks online.
+            if (!existing.isRunning) retryLocalServerBind(existing)
+
+            return
+        }
 
         localServer =
             LocalDataServer(
@@ -760,7 +773,47 @@ class CloudConnection(
                 // not lost.
                 for (grantId in pendingRevocations) server.revoke(grantId)
                 pendingRevocations.clear()
+                if (!server.isRunning) retryLocalServerBind(server)
             }
+    }
+
+    /**
+     * Re-attempts the loopback bind with backoff.
+     *
+     * The local data plane starts with the service, which is exactly when the
+     * previous process may still be releasing the port. Bounded, daemon, and silent
+     * once it succeeds.
+     */
+    private fun retryLocalServerBind(server: LocalDataServer) {
+        if (!localServerRebindScheduled.compareAndSet(false, true)) return
+
+        Thread(
+            {
+                try {
+                    var delay = LOCAL_REBIND_FIRST_DELAY_MS
+                    var attempt = 0
+                    while (attempt < LOCAL_REBIND_ATTEMPTS && !server.isRunning) {
+                        Thread.sleep(delay)
+                        if (server.isRunning) break
+
+                        server.start()
+                        if (server.isRunning) {
+                            Log.i(TAG, "local data plane bound on retry after ${delay}ms")
+
+                            break
+                        }
+                        delay = (delay * 2).coerceAtMost(LOCAL_REBIND_MAX_DELAY_MS)
+                        attempt += 1
+                    }
+                    if (!server.isRunning) {
+                        Log.w(TAG, "local data plane still not bound; local mode is unavailable")
+                    }
+                } finally {
+                    localServerRebindScheduled.set(false)
+                }
+            },
+            "vyzorix-local-rebind",
+        ).apply { isDaemon = true }.start()
     }
 
     /** Renders a package icon to PNG for the launcher's `icons_request`. */
