@@ -134,3 +134,14 @@ kotlin-unused-decl:inputPayload        # input payload builder; called by the AC
 # contract the supervisor implements, even where a given implementation ignores them.
 kotlin-unused-param:sessionId          # fixed PTY session port signature
 kotlin-unused-param:identity           # fixed PTY session port signature
+
+# --- Launcher surface (2026-12-20) ---
+# SQLiteOpenHelper's upgrade hook. The framework calls it, nothing in this repo
+# does, and the gate cannot see a callback it does not call. Dropping the override
+# would turn a future schema bump into an SQLiteException on a device that already
+# has the old index.
+kotlin-unused-decl:onUpgrade                 # framework callback on a schema bump
+
+# The loopback server binds port 0 and reports the ephemeral port it got, which is
+# what the cloud-connector test uses to build its base URL.
+kotlin-unused-const:boundPort                # ephemeral port, read by the loopback test

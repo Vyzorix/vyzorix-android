@@ -317,10 +317,17 @@ class ScreenManager(
         }
     }
 
-    /** Launches a component on the primary display. Tier 2/3 only. */
+    /**
+     * Launches a component on the primary display. Tier 2/3 only.
+     *
+     * [intent] carries an optional action, categories, data, typed extras and
+     * flags, so a deep link can be exercised rather than only the launcher entry
+     * point. An empty intent is the plain launch, unchanged.
+     */
     fun launchPrimary(
         component: String,
         forceStop: Boolean = false,
+        intent: LaunchIntent = LaunchIntent(),
     ): String {
         if (tier() < TIER_SHELL) {
             throw ScreenException(
@@ -334,6 +341,7 @@ class ScreenManager(
                 add("am")
                 add("start-activity")
                 if (forceStop) add("-S")
+                addAll(intent.amArgs())
                 add("-n")
                 add(component)
             },
@@ -345,6 +353,7 @@ class ScreenManager(
         screenId: String,
         component: String,
         forceStop: Boolean = false,
+        intent: LaunchIntent = LaunchIntent(),
     ): Screen {
         val live =
             screens[screenId]
@@ -359,6 +368,7 @@ class ScreenManager(
                 add(live.screen.displayId.toString())
                 add("--windowingMode")
                 add("1")
+                addAll(intent.amArgs())
                 add("-n")
                 add(component)
             },

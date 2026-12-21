@@ -61,6 +61,11 @@ input_method
 installed_apps
 kernel_info
 launcher_apps
+launcher_favourite
+launcher_favourites
+launcher_icon
+launcher_inventory
+launcher_recents
 load_average
 locale_info
 location

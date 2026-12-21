@@ -9,6 +9,9 @@ import com.vyzorix.bridge.ApiOutcome
 import com.vyzorix.bridge.ApiTags
 import com.vyzorix.bridge.BridgeErrorKind
 import com.vyzorix.bridge.VyzorixApi
+import com.vyzorix.launcher.LauncherHistory
+import com.vyzorix.launcher.LauncherInventory
+import com.vyzorix.screens.LaunchIntent
 import com.vyzorix.screens.LaunchNotification
 import com.vyzorix.screens.ScreenErrors
 import com.vyzorix.screens.ScreenException
@@ -23,6 +26,11 @@ import org.json.JSONObject
  * headless, so a direct start is a background activity start the OS drops; the
  * launch is a notification the user taps, and the answer is `pending_user` rather
  * than a false `started`.
+ *
+ * The optional intent arguments (action, categories, data, typed extras, flags)
+ * extend this command rather than adding another: they are what turns "open the
+ * launcher activity" into "open this deep link". They require a component, because
+ * this surface launches components and does not broadcast into the system.
  */
 @VyzorixApi(
     tags = [
@@ -37,7 +45,19 @@ object AppLaunchApi : ApiHandler {
 
     override fun handle(call: ApiCall): ApiOutcome {
         val packageName = call.args["package"]?.trim().orEmpty()
+        val intent =
+            when (val parsed = LaunchArgs.parse(call.args)) {
+                is ParsedLaunch.Ok -> parsed.intent
+                is ParsedLaunch.Invalid -> return ApiOutcome.fail(parsed.code, parsed.detail)
+            }
+
         if (packageName.isEmpty()) {
+            if (!intent.isEmpty) {
+                val refusal = LaunchArgs.implicitRefusal()
+
+                return ApiOutcome.fail(refusal.code, refusal.detail)
+            }
+
             return ApiOutcome.fail(BridgeErrorKind.INVALID_ARGS, "package is required")
         }
 
@@ -45,7 +65,7 @@ object AppLaunchApi : ApiHandler {
         val pm = context.packageManager
         val manager = ScreenManagerHolder.forContext(context)
         val tier = manager.tier()
-        val forceStop = call.args["forceStop"]?.toBooleanStrictOrNull() ?: false
+        val forceStop = booleanArg(call.args["forceStop"], default = false)
         val explicit = call.args["activity"]?.trim().orEmpty()
 
         val component =
@@ -57,7 +77,9 @@ object AppLaunchApi : ApiHandler {
 
         if (tier >= ScreenManager.TIER_SHELL) {
             return try {
-                manager.launchPrimary(component, forceStop)
+                manager.launchPrimary(component, forceStop, intent)
+                rememberLaunch(context, packageName, component)
+
                 ApiOutcome.ok(
                     JSONObject()
                         .put("result", "started")
@@ -66,6 +88,7 @@ object AppLaunchApi : ApiHandler {
                         .put("tier", tier)
                         .put("displayId", 0)
                         .put("notificationId", JSONObject.NULL)
+                        .put("intent", intent.toJson())
                         .put("detail", ""),
                 )
             } catch (e: ScreenException) {
@@ -73,18 +96,19 @@ object AppLaunchApi : ApiHandler {
             }
         }
 
-        val intent =
-            if (explicit.isEmpty()) {
-                pm.getLaunchIntentForPackage(packageName)
-                    ?: return ApiOutcome.fail(
-                        ScreenErrors.NO_LAUNCHER_ACTIVITY,
-                        "$packageName has no launcher activity",
-                    )
-            } else {
-                Intent().setClassName(packageName, component.substringAfter('/'))
-            }
+        val notificationIntent =
+            Intent()
+                .setClassName(packageName, component.substringAfter('/'))
+                .apply { intent.applyTo(this) }
         val label = appLabel(pm, packageName)
-        val notificationId = LaunchNotification.post(context, intent, packageName, label)
+        val notificationId =
+            LaunchNotification.post(
+                context,
+                notificationIntent,
+                packageName,
+                label,
+            )
+        rememberLaunch(context, packageName, component)
 
         return ApiOutcome.ok(
             JSONObject()
@@ -94,7 +118,23 @@ object AppLaunchApi : ApiHandler {
                 .put("tier", tier)
                 .put("displayId", 0)
                 .put("notificationId", notificationId)
+                .put("intent", intent.toJson())
                 .put("detail", "tap the notification on the device to open it"),
+        )
+    }
+
+    private fun rememberLaunch(
+        context: Context,
+        packageName: String,
+        component: String,
+    ) {
+        val label = appLabel(context.packageManager, packageName)
+        LauncherHistory.record(
+            inventory = LauncherInventory.forContext(context),
+            packageName = packageName,
+            activity = component.substringAfter('/'),
+            label = label,
+            at = System.currentTimeMillis(),
         )
     }
 
@@ -105,6 +145,25 @@ object AppLaunchApi : ApiHandler {
         runCatching { pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString() }
             .getOrDefault(packageName)
 }
+
+/** The intent arguments as they appear in a response, for a console to echo back. */
+internal fun LaunchIntent.toJson(): JSONObject =
+    JSONObject()
+        .put("action", action ?: JSONObject.NULL)
+        .put("categories", org.json.JSONArray(categories))
+        .put("data", data ?: JSONObject.NULL)
+        .put("flags", flags)
+        .put(
+            "extras",
+            JSONObject().apply {
+                for (extra in extras) {
+                    put(
+                        extra.key,
+                        JSONObject().put("type", extra.type.wire).put("value", extra.value),
+                    )
+                }
+            },
+        )
 
 /**
  * The `pkg/class` component for a launch, or null when the package has no launcher

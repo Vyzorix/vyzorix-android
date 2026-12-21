@@ -40,6 +40,7 @@ object ScreenErrors {
     const val NO_SUCH_SCREEN = "no_such_screen"
     const val DISPLAY_UNAVAILABLE = "display_unavailable"
     const val NO_LAUNCHER_ACTIVITY = "no_launcher_activity"
+    const val IMPLICIT_INTENT_REFUSED = "implicit_intent_refused"
     const val NOT_EXPORTED = "not_exported"
     const val COMPONENT_DISABLED = "component_disabled"
     const val PERMISSION_DENIED = "permission_denied"

@@ -45,6 +45,11 @@ import com.vyzorix.bridge.apis.InputMethodApi
 import com.vyzorix.bridge.apis.InstalledAppsApi
 import com.vyzorix.bridge.apis.KernelInfoApi
 import com.vyzorix.bridge.apis.LauncherAppsApi
+import com.vyzorix.bridge.apis.LauncherFavouriteApi
+import com.vyzorix.bridge.apis.LauncherFavouritesApi
+import com.vyzorix.bridge.apis.LauncherIconApi
+import com.vyzorix.bridge.apis.LauncherInventoryApi
+import com.vyzorix.bridge.apis.LauncherRecentsApi
 import com.vyzorix.bridge.apis.LoadAverageApi
 import com.vyzorix.bridge.apis.LocaleInfoApi
 import com.vyzorix.bridge.apis.LocationApi
@@ -145,6 +150,11 @@ object ApiCatalogue {
             AppActivitiesApi.NAME to AppActivitiesApi,
             AppLaunchApi.NAME to AppLaunchApi,
             LauncherAppsApi.NAME to LauncherAppsApi,
+            LauncherInventoryApi.NAME to LauncherInventoryApi,
+            LauncherIconApi.NAME to LauncherIconApi,
+            LauncherRecentsApi.NAME to LauncherRecentsApi,
+            LauncherFavouriteApi.NAME to LauncherFavouriteApi,
+            LauncherFavouritesApi.NAME to LauncherFavouritesApi,
             AudioStateApi.NAME to AudioStateApi,
             BatteryApi.NAME to BatteryApi,
             BatteryHistoryApi.NAME to BatteryHistoryApi,

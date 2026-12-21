@@ -1,6 +1,7 @@
 # Launcher and virtual screens contract
 
-**Status:** design, pre-implementation.
+**Status:** launcher surface shipped (2026-12-21); virtual screens as described in
+§6–§7 (local mode).
 **Parent:** `doc/ANDROID_SERVICE_ARCHITECTURE.md` (the authority).
 **Related:** `doc/CLI.md` (how an API becomes a command), `doc/CONTAINER_RUNTIME.md`
 (the toggle/state-machine shape this reuses), `doc/REGISTRATION_CONTRACT.md` (the
@@ -183,8 +184,14 @@ that component.
 and copyable. The full component/dump view remains `packages_dump`, linked from
 the row; the launcher never calls the heavy dump itself.
 
-Icons are requested over the local WS (§7.7), not through the bridge. In remote
-mode the row shows a monogram; the list still works.
+Icons come from `launcher_icon` (§5.3) per visible row, cached by hash, with the
+monogram as the row's real content until the bytes arrive. The virtual-screen view
+keeps the bulk `icons_request` WS path (§7.7). In remote mode (or against an older
+agent) every row keeps its monogram and the list still works.
+
+Search is local over the `launcher_inventory` snapshot (§5.7); recents and
+favourites are the device's (§5.9, §5.10) with a browser-local fallback; disabled
+packages are listed, badged, and refuse to launch with the reason in the title.
 
 ### 4.2 `screens` (top-level route)
 
@@ -233,6 +240,11 @@ New APIs, all registered in `ApiCatalogue` and mirrored in the server's
 | `app_activities` | `data:app`, `op:read`, `protection:normal`, `visibility:private` | 1 | `devices.launcher.read` |
 | `app_launch` | `data:app`, `op:write`, `protection:normal`, `visibility:private` | 1 | `devices.launcher.write` |
 | `app_launch_display` | `data:app`, `op:write`, `protection:signature`, `visibility:private` | 2 | `devices.launcher.write` |
+| `launcher_inventory` | `data:app`, `op:read`, `protection:normal`, `visibility:private` | 1 | `devices.launcher.read` |
+| `launcher_icon` | `data:app`, `op:read`, `protection:normal`, `visibility:private` | 1 | `devices.launcher.read` |
+| `launcher_recents` | `data:app`, `op:read`, `protection:normal`, `visibility:private` | 1 | `devices.launcher.read` |
+| `launcher_favourites` | `data:app`, `op:read`, `protection:normal`, `visibility:private` | 1 | `devices.launcher.read` |
+| `launcher_favourite` | `data:app`, `op:write`, `protection:normal`, `visibility:private` | 1 | `devices.launcher.write` |
 | `screen_list` | `data:private`, `op:read`, `protection:signature`, `visibility:private` | 2 | `devices.launcher.read` |
 | `screen_create` | `data:private`, `op:write`, `protection:signature`, `visibility:private` | 2 | `devices.launcher.write` |
 | `screen_destroy` | `data:private`, `op:write`, `protection:signature`, `visibility:private` | 2 | `devices.launcher.write` |
@@ -250,7 +262,9 @@ Lists installed packages with exactly the fields the surface needs. Bounded and
 paged; it must not repeat `packages_dump`'s OOM failure on a 1.8 GB device.
 
 Args: `limit` (default 200, 0 = no cap), `offset`, `query` (substring on label or
-package), `filter` (`user|system|all`, default `all`).
+package), `filter` (`user|system|all`, default `all`), `components` (default
+`false`; adds `activityCount`), `includeDisabled` (default `true`), `icons`
+(default `false`; adds `iconHash`), `locale` (BCP-47, for `labelLocalised`).
 
 ```json
 {
@@ -258,6 +272,7 @@ package), `filter` (`user|system|all`, default `all`).
     {
       "packageName": "com.android.chrome",
       "label": "Chrome",
+      "labelLocalised": "Chrome",
       "versionName": "120.0.6099.144",
       "versionCode": 609914400,
       "uid": 10123,
@@ -268,35 +283,87 @@ package), `filter` (`user|system|all`, default `all`).
       "launchable": true,
       "launcherActivity": "com.google.android.apps.chrome.Main",
       "activityCount": 42,
-      "iconAvailable": true
+      "iconAvailable": true,
+      "iconHash": "3f9c2a7d1b4e6f80"
     }
   ],
   "count": 1,
   "totalAvailable": 287,
   "truncated": false,
-  "ownPackage": "dev.vinns.vyzorix"
+  "ownPackage": "dev.vinns.vyzorix",
+  "tier": 2,
+  "componentsLoaded": true,
+  "includeDisabled": true,
+  "locale": "fr-FR"
 }
 ```
 
 `launchable` = a resolved `MAIN`/`LAUNCHER` activity exists **and** the device can
 start it at its tier (exported for tiers 1–2, any for tier 3). `iconAvailable`
-says the console may request the icon over the local WS (§7.7); in remote mode it
-is ignored and the row shows a monogram.
+says the package declares an icon; `iconHash` (only with `icons=1`) is the hash a
+default `launcher_icon` call would return, so the console fetches only icons it
+does not already hold.
 
-Errors: `invalid_args` for a bad `filter`.
+`includeDisabled=true` is the default because Activity Launcher passes
+`MATCH_DISABLED_COMPONENTS` on every query: a launcher that cannot see a disabled
+package cannot explain why it will not start. `includeDisabled=false` restores the
+narrower answer.
 
-### 5.3 Icons (local WS only, v1)
+`labelLocalised` is best effort: the package's own resources are read under the
+requested locale, and any failure falls back to `label`. It is never an error.
 
-There is no `app_icon` bridge API. An icon is a binary frame on the local sealed
-WS (§7.7): the console sends `icons_request` for the rows in view and the device
-answers with `Icon` frames. This keeps icons off the JSON path and out of the
-bridge's request/response size budget. Icons are unavailable in remote mode (the
-WS is loopback-only); the row falls back to a monogram. `launcher_apps.iconAvailable`
-says whether a request will produce bytes.
+Errors: `invalid_args` for a bad `filter` or a non-numeric `size`/`limit`.
+
+### 5.3 Icons — `launcher_icon` and the WS frame path
+
+Two ways to get an icon, and they serve different callers.
+
+**`launcher_icon` (read, JSON).** One package or activity, encoded and hashed:
+
+| Arg | Default | Meaning |
+|:--|:--|:--|
+| `package` | — | required |
+| `activity` | the application icon | an activity's own icon when it declares one |
+| `size` | 96 | clamped to 24–256 |
+| `format` | `png` | `png` or `webp` |
+
+```json
+{
+  "package": "com.android.chrome",
+  "hash": "3f9c2a7d1b4e6f80",
+  "mime": "image/png",
+  "width": 96,
+  "height": 96,
+  "bytes": 4211,
+  "data": "<base64>",
+  "source": "activity",
+  "format": "png"
+}
+```
+
+- `hash` is the first 16 hex characters of SHA-256 over the encoded bytes. It is
+  the cache key on both sides, so a changed icon invalidates without a version
+  column.
+- `source` is `activity`, `application`, `adaptive` or `fallback` (the application
+  icon used because the named activity declares none).
+- Bounded: `size` clamped, payload ≤ 256 KiB (the encoder steps the bitmap down if
+  it is not), and an LRU of 200 entries keyed by
+  `(package, versionCode, activity, size, format)`.
+- `ICON_UNAVAILABLE` is a normal answer — some packages ship no icon — and the
+  console keeps its monogram. `NO_SUCH_PACKAGE` and `INVALID_ARGS` are the other
+  two.
+
+**The local WS frame path (screens view, v1).** The virtual-screen page still asks
+for icons in bulk over the sealed loopback WS (§7.7): `icons_request` for the rows
+in view, `Icon` frames back. That keeps a screen full of icons off the JSON path.
+It is loopback-only, so remote mode falls back to a monogram; `iconAvailable` says
+whether a request will produce bytes.
 
 ### 5.4 `app_activities` (read)
 
-Args: `package` (required).
+Args: `package` (required), `includeDisabled` (default `true`), `hidePrivate`
+(default `true`), `includePrivate` (overrides `hidePrivate` for one call), `locale`
+(BCP-47).
 
 ```json
 {
@@ -305,27 +372,34 @@ Args: `package` (required).
     {
       "name": "com.google.android.apps.chrome.Main",
       "label": "Chrome",
+      "labelLocalised": "Chrome",
       "exported": true,
       "enabled": true,
       "launcher": true,
       "main": true,
+      "private": false,
       "launchMode": "singleTask",
       "taskAffinity": "com.android.chrome",
       "permission": "",
       "processName": "com.android.chrome",
-      "resizeable": true,
       "allowEmbedded": false,
       "rootOnly": false,
       "launchable": true
     }
   ],
-  "count": 1
+  "count": 1,
+  "privateHidden": 3,
+  "tier": 2,
+  "locale": "fr-FR"
 }
 ```
 
 - `launcher` = has `MAIN` + `LAUNCHER` in an intent filter.
 - `rootOnly` = `!exported` (tier 2 cannot start it; tier 3 can).
 - `launchable` = `enabled && exported` at tiers 1–2; `enabled` at tier 3.
+- `private` = Activity Launcher's rule: not exported, or not enabled, or disabled
+  until used. `hidePrivate` (default `true`) filters those out and `privateHidden`
+  counts them, so the console can offer a "show hidden" toggle.
 - `allowEmbedded` = `ActivityInfo.FLAG_ALLOW_EMBEDDED`. It is reported because it
   is the only way a third-party app could ever be embedded; the launcher shows it
   as a fact, not an option.
@@ -343,10 +417,26 @@ Args:
 | `package` | yes | target package |
 | `activity` | no | component; default = resolved launcher activity |
 | `forceStop` | no | `true` runs `am force-stop` first (tier 2/3 only) |
-| `extras` | no | JSON object of string extras (tier 2/3 only) |
+| `action` | no | `Intent.action`; needs a component |
+| `categories` | no | comma-separated or JSON array of categories |
+| `data` | no | `Intent.data` URI; needs a component |
+| `extras` | no | typed extras, JSON: `{"k": {"type": "int", "value": "42"}}` |
+| `flags` | no | comma-separated or JSON array of ints (`0x…` accepted) |
 
-Tier 1 behaviour: resolve, post a notification with the launch intent as its
-content intent, return `pending_user`. It reuses the
+The intent arguments extend this command rather than adding another: they are what
+turns "open the launcher activity" into "open this deep link". Two rules keep that
+honest:
+
+- **A component is required.** `action`, `categories` and `data` without a package
+  or activity are refused with `implicit_intent_refused` — this surface launches
+  components, it does not broadcast into the system.
+- **Extras are typed** (`string|int|long|float|bool|uri`). An unknown type, or a
+  value that does not parse as its type, is `invalid_args`, never a silent
+  coercion. Structured arguments arrive JSON-encoded in one string because the
+  bridge carries flat string arguments.
+
+Tier 1 behaviour: resolve, post a notification with the launch intent (intent
+arguments applied) as its content intent, return `pending_user`. It reuses the
 `DeviceNotification`/`PendingIntent` pattern `AndroidApkInstaller` already proves
 for the package installer. If the app happens to be in the foreground (an activity
 is resumed), start directly and return `started`.
@@ -354,7 +444,8 @@ is resumed), start directly and return `started`.
 Tier 2/3 behaviour: run
 
 ```
-am start-activity -S? --user current -n <pkg>/<activity>
+am start-activity -S? [-a <action>] [-c <category>…] [-d <data>] [-f <flags>]
+                  [--es|--ei|--el|--ef|--ez|--eu <key> <value>…] -n <pkg>/<activity>
 ```
 
 and return `started` with the `am` output tail on failure.
@@ -367,29 +458,35 @@ and return `started` with the `am` output tail on failure.
   "tier": 2,
   "displayId": 0,
   "notificationId": null,
+  "intent": { "action": "android.intent.action.VIEW", "data": "https://…", "extras": {}, "flags": 0 },
   "detail": ""
 }
 ```
 
+A successful launch (`started` or `pending_user`) is written to the device's
+recents; a failure never is.
+
 Errors: `no_launcher_activity`, `not_exported` (tier 2), `component_disabled`,
-`permission_denied` (the activity's `android:permission`), `launch_failed` with the
-`am` sentence.
+`permission_denied` (the activity's `android:permission`), `implicit_intent_refused`,
+`launch_failed` with the `am` sentence.
 
 ### 5.6 `app_launch_display` (write, tier 2/3)
 
 Launches a package/activity **into an existing virtual screen**. The screen must
 have been created by `screen_create` (or the WS `screens_open`).
 
-Args: `screenId` (required), `package` (required), `activity` (optional),
-`forceStop` (optional).
+Args: `screenId` (required), plus everything `app_launch` accepts (`package`,
+`activity`, `forceStop`, and the intent arguments).
 
 Runs, through the helper (never the app process):
 
 ```
-am start-activity -S? --display <displayId> --windowingMode 1 -n <pkg>/<activity>
+am start-activity -S? --display <displayId> --windowingMode 1
+                  [-a …] [-c …] [-d …] [-f …] [--e* …] -n <pkg>/<activity>
 ```
 
-Returns the same shape as `app_launch` plus `screenId` and `displayId`.
+Returns the same shape as `app_launch` plus `screenId` and `displayId`, and writes
+the device's recents on success.
 
 Refusals:
 
@@ -401,7 +498,98 @@ Refusals:
 | `not_exported` | tier 2 and the activity is not exported |
 | `screen_limit` | the per-device cap is reached |
 
-### 5.7 `screen_list` (read, tier 2/3)
+### 5.7 `launcher_inventory` (read)
+
+The cached package inventory: a snapshot on the first call, then only what changed.
+
+Args: `since` — the opaque `cursor` from the previous answer. Omit it for a full
+snapshot.
+
+```json
+{
+  "inventoryId": "0f1e2d3c-…",
+  "syncedAt": 1797817553126,
+  "count": 287,
+  "packages": [
+    {
+      "packageName": "com.android.chrome",
+      "label": "Chrome",
+      "versionCode": 609914400,
+      "enabled": true,
+      "system": false,
+      "iconHash": "3f9c2a7d1b4e6f80",
+      "addedAt": 1797773473544
+    }
+  ],
+  "removed": ["com.example.gone"],
+  "cursor": "1042",
+  "full": false
+}
+```
+
+- The index is SQLite on the device, one row per package, **never a component
+  list**. It is diffed by `versionCode` (plus label, enabled and icon hash), so a
+  repeat sync costs one `getInstalledPackages` walk.
+- `since` is a **revision**, not a clock: every change bumps it, so a client polls
+  without diffing and cannot be fooled by clock skew. Removals are tombstones,
+  reported once in `removed[]` and then pruned (kept for 7 days, newest 200).
+- `inventoryId` changes if the index is rebuilt, which tells a client to discard
+  its mirror instead of merging.
+- Refreshed on `PACKAGE_ADDED/REMOVED/CHANGED/REPLACED` and lazily on request
+  (at most once every 5 s), so a request never waits on a full walk.
+- Bounded: one row per package with six small fields.
+
+Errors: `invalid_args` when `since` is not a cursor this API returned.
+
+### 5.8 `launcher_icon` (read)
+
+See §5.3. One package or activity, encoded, hashed and cached.
+
+### 5.9 `launcher_recents` (read)
+
+What this device launched, newest first. A device fact, so it follows the user
+between browsers.
+
+Args: `clear` (default `false`; `true` truncates the list and answers empty).
+
+```json
+{
+  "entries": [
+    { "package": "com.android.chrome", "activity": "com.google.android.apps.chrome.Main",
+      "label": "Chrome", "at": 1797817553126, "count": 4 }
+  ],
+  "count": 1,
+  "limit": 32,
+  "cleared": false
+}
+```
+
+- One row per `(package, activity)`, capped at 32; a repeat launch refreshes `at`
+  and increments `count` instead of growing the list.
+- Written on a successful launch only (`started` or `pending_user`), never on a
+  failure.
+
+### 5.10 `launcher_favourites` / `launcher_favourite` (read / write)
+
+The pinned components, newest first, capped at 64 (pinning past the cap evicts the
+oldest).
+
+`launcher_favourites` takes no arguments and answers `{entries, count, limit}` with
+the same row shape as recents, minus `count`.
+
+`launcher_favourite` pins or unpins one component:
+
+| Arg | Required | Meaning |
+|:--|:--|:--|
+| `package` | yes | target package |
+| `activity` | no | component; default = the package |
+| `favourite` | no | `true` (default) pins, `false` unpins |
+
+It answers `{package, activity, favourite, label, entries, count}` so a console can
+render the new list without a second call. An unknown package is
+`no_such_package`; a non-boolean `favourite` is `invalid_args`.
+
+### 5.11 `screen_list` (read, tier 2/3)
 
 ```json
 {
@@ -426,7 +614,7 @@ Refusals:
 }
 ```
 
-### 5.8 `screen_create` (write, tier 2/3)
+### 5.12 `screen_create` (write, tier 2/3)
 
 Creates a display and (optionally) launches a package into it. The console uses
 the WS path for interactive screens; this API exists for automation and for the
@@ -459,14 +647,14 @@ Args:
 Errors: `tier_required`, `screens_unavailable`, `screen_limit`,
 `display_unavailable` (with the OEM sentence), `launch_failed`.
 
-### 5.9 `screen_destroy` (write, tier 2/3)
+### 5.13 `screen_destroy` (write, tier 2/3)
 
 Args: `screenId`. Idempotent. Destroys the display, stops the encoder, and removes
 the overlay setting if this device used mechanism A. Returns
 `{"screenId": "...", "destroyed": true}`. Unknown id returns `destroyed: false`,
 not an error.
 
-### 5.10 `screen_input` (write, tier 2/3)
+### 5.14 `screen_input` (write, tier 2/3)
 
 For automation and the CLI. The interactive console uses the WS input frame
 (§7.4) instead, because a request/response round trip per finger move is too slow.
@@ -744,6 +932,10 @@ zero-length PNG, not an error, so one bad icon does not fail the batch. The
 console caches by `(package, size)` and requests only rows in view. Icons are
 local-mode only; a remote list uses a monogram and never sends `icons_request`.
 
+This path is the *bulk* one, for a screen full of icons. The launcher tab itself
+uses `launcher_icon` (§5.3) per visible row, because a hash is a better cache key
+than a package name and the JSON answer carries it.
+
 ---
 
 ## 8. Server contract
@@ -797,6 +989,11 @@ it is not a separate tab and has no separate permission.
 | `app_activities` | `ActionDevicesLauncherRead` | `TierUnrooted` |
 | `app_launch` | `ActionDevicesLauncherWrite` | `TierUnrooted` |
 | `app_launch_display` | `ActionDevicesLauncherWrite` | `TierShell` |
+| `launcher_inventory` | `ActionDevicesLauncherRead` | `TierUnrooted` |
+| `launcher_icon` | `ActionDevicesLauncherRead` | `TierUnrooted` |
+| `launcher_recents` | `ActionDevicesLauncherRead` | `TierUnrooted` |
+| `launcher_favourites` | `ActionDevicesLauncherRead` | `TierUnrooted` |
+| `launcher_favourite` | `ActionDevicesLauncherWrite` | `TierUnrooted` |
 | `screen_list` | `ActionDevicesLauncherRead` | `TierShell` |
 | `screen_create` | `ActionDevicesLauncherWrite` | `TierShell` |
 | `screen_destroy` | `ActionDevicesLauncherWrite` | `TierShell` |
@@ -805,7 +1002,10 @@ it is not a separate tab and has no separate permission.
 `MinTier: TierShell` is what makes resolution refuse the screen APIs on an
 unrooted device: the device never receives an allowlist entry it cannot serve.
 `app_launch` is `TierUnrooted` because a normal launch is unprivileged; the
-display variant is the same action at `TierShell`.
+display variant is the same action at `TierShell`. The inventory, icon and
+recents/favourites reads are `TierUnrooted` because they are `PackageManager`
+work, and `launcher_favourite` is unprivileged because it writes only the
+launcher's own store — not the device.
 
 ### 8.5 Routes
 
@@ -893,20 +1093,28 @@ console never paraphrases a platform error into a generic one.
 ### Device
 
 - New handlers in `bridge/apis/`, registered in `ApiCatalogue`.
-- `commands.txt` rows (`launcher_apps`, `app_activities`, `app_launch`,
-  `app_launch_display`, `screen_list`, `screen_create`, `screen_destroy`,
-  `screen_input`); `apis.txt` regenerated by `scripts/sync-apis-txt.py`.
+- `commands.txt` rows (`launcher_apps`, `launcher_inventory`, `launcher_icon`,
+  `launcher_recents`, `launcher_favourite`, `launcher_favourites`,
+  `app_activities`, `app_launch`, `app_launch_display`, `screen_list`,
+  `screen_create`, `screen_destroy`, `screen_input`); `apis.txt` regenerated by
+  `scripts/sync-apis-txt.py`.
 - `ApiTagsTest` passes (no inert tag; every declared tag matches the server).
 - The helper dex builds reproducibly and is bundled at
   `assets/screens/vyzorix-screens.jar`; a build without it reports
   `screens_unavailable`, not a crash.
 - H.264 is the shipped codec; a JPEG path exists only behind the mechanism-A
   spike flag.
-- Icons: `icons_request` → `Icon` frame round-trip on the local WS; a remote list
-  renders a monogram and sends nothing.
+- Icons: `launcher_icon` renders, hashes and caches per package/activity, and
+  `launcher_apps?icons=1` returns the same hash; the screens view keeps the
+  `icons_request` → `Icon` WS round-trip; a remote list renders a monogram and
+  sends nothing.
+- The inventory index is SQLite, diffed by `versionCode`, refreshed by the package
+  broadcasts and lazily on request.
 - Instrumented tests: tier-1 notification launch; tier-2 `am start` on an
   exported activity; tier-2 refusal of a non-exported one; tier-3 success on the
-  same; `screen_create` + `screen_destroy` on the emulator with mechanism A.
+  same; `screen_create` + `screen_destroy` on the emulator with mechanism A;
+  disabled components listed; icon render+hash; inventory snapshot and delta;
+  recents/favourites round trip.
 - A real-device matrix records, per OEM: mechanism A works/black, mechanism B
   works, `FLAG_SECURE` blanking, max screens.
 
@@ -923,13 +1131,21 @@ console never paraphrases a platform error into a generic one.
 ### Console
 
 - `launcher` device tab; `screens` route; `useLauncherApps`,
-  `useAppActivities`, `useScreens`, `useScreenStream`.
+  `useAppActivities`, `useLauncherInventory`, `useLauncherIcon`,
+  `useLauncherRecents`, `useLauncherFavourites`, `useSetFavourite`,
+  `useScreens`, `useScreenStream`.
 - The virtual-screen affordance is gated exactly as §4.3; a test asserts it is
   absent at tier 1 and when `launcher.write` is missing.
 - The canvas decodes H.264 (WebCodecs); input maps to normalized coordinates; a
   closed socket shows a reconnect, not a frozen frame.
-- Icons are fetched over the local WS and cached; remote mode falls back to a
-  monogram without a failed request.
+- Icons: a monogram paints first and the real icon fades in from `launcher_icon`,
+  cached by hash (memory LRU 200 + `localStorage` 2 MB, dropped on a version
+  change); only visible rows are fetched, at most four at a time; a remote or
+  older agent falls back to the monogram without a failed request.
+- Search filters the `launcher_inventory` snapshot locally; recents and favourites
+  come from the device with a browser-local fallback; disabled rows carry a badge
+  and refuse to launch with the reason in the title; the drill-in offers "show
+  hidden" and an "Advanced intent" disclosure.
 - `device-detail-tabs` / `types.ts` include `launcher`; the route is reachable
   from the launcher and the device overview.
 
@@ -964,5 +1180,9 @@ Recorded 2026-12-08. These are settled, not open.
    `MinTier` still keeps the screen path off unrooted devices.
 4. **Screen count.** 2 by default, configurable up to 4.
 5. **Shortcuts.** Out of v1; `app_shortcuts` / `app_launch_shortcut` are v1.1.
-6. **Icons.** Binary `Icon` frames on the local WS in v1; no base64 in JSON.
-   Remote lists use a monogram because the WS is loopback-only.
+6. **Icons.** Two paths, split by caller. The launcher tab uses `launcher_icon`
+   (base64 in JSON) per visible row, because the hash it returns is a better cache
+   key than a package name and the payload is bounded to 256 KiB. The screens view
+   keeps the binary `Icon` frames on the local WS, where a whole screen of icons
+   would otherwise sit in the JSON path. Remote lists still fall back to a
+   monogram.

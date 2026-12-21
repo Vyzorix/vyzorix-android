@@ -7,6 +7,8 @@ import com.vyzorix.bridge.ApiOutcome
 import com.vyzorix.bridge.ApiTags
 import com.vyzorix.bridge.BridgeErrorKind
 import com.vyzorix.bridge.VyzorixApi
+import com.vyzorix.launcher.LauncherHistory
+import com.vyzorix.launcher.LauncherInventory
 import com.vyzorix.screens.ScreenErrors
 import com.vyzorix.screens.ScreenException
 import com.vyzorix.screens.ScreenManager
@@ -43,6 +45,12 @@ class AppLaunchDisplayApi(
         manager.get(screenId)
             ?: return ApiOutcome.fail(ScreenErrors.NO_SUCH_SCREEN, "no screen $screenId")
 
+        val intent =
+            when (val parsed = LaunchArgs.parse(call.args)) {
+                is ParsedLaunch.Ok -> parsed.intent
+                is ParsedLaunch.Invalid -> return ApiOutcome.fail(parsed.code, parsed.detail)
+            }
+
         val explicit = call.args["activity"]?.trim().orEmpty()
         val component =
             launchComponent(call.context, packageName, explicit)
@@ -64,10 +72,25 @@ class AppLaunchDisplayApi(
             )
         }
 
-        val forceStop = call.args["forceStop"]?.toBooleanStrictOrNull() ?: false
+        val forceStop = booleanArg(call.args["forceStop"], default = false)
 
         return try {
-            val updated = manager.launchOnDisplay(screenId, component, forceStop)
+            val updated = manager.launchOnDisplay(screenId, component, forceStop, intent)
+            val label =
+                runCatching {
+                    call.context.packageManager
+                        .getApplicationLabel(
+                            call.context.packageManager.getApplicationInfo(packageName, 0),
+                        ).toString()
+                }.getOrDefault(packageName)
+            LauncherHistory.record(
+                inventory = LauncherInventory.forContext(call.context),
+                packageName = packageName,
+                activity = component.substringAfter('/'),
+                label = label,
+                at = System.currentTimeMillis(),
+            )
+
             ApiOutcome.ok(
                 JSONObject()
                     .put("result", "started")
@@ -76,6 +99,7 @@ class AppLaunchDisplayApi(
                     .put("tier", manager.tier())
                     .put("screenId", screenId)
                     .put("displayId", updated.displayId)
+                    .put("intent", intent.toJson())
                     .put("detail", ""),
             )
         } catch (e: ScreenException) {

@@ -140,6 +140,11 @@ usb_control_transfer     usb ctl
 
 # --- Launcher and virtual screens ---
 launcher_apps            apps launcher
+launcher_inventory       apps inventory
+launcher_icon            apps icon
+launcher_recents         apps recents
+launcher_favourite       apps favourite
+launcher_favourites      apps favourites
 app_activities           apps activities
 app_launch               apps open
 app_launch_display       apps open-screen

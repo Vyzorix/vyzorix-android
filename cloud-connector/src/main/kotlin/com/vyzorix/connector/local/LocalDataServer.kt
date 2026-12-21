@@ -89,7 +89,30 @@ class LocalDataServer(
     private val context: Context? = null,
 ) {
     private val running = AtomicBoolean(false)
-    private val serverSocket = ServerSocket()
+
+    /**
+     * The listening socket, replaced on every bind attempt.
+     *
+     * A socket that failed to bind is not a reliable thing to bind again, and this
+     * port is contested: after a framework restart the service comes back while the
+     * previous process may still be releasing it. A fresh socket per attempt is what
+     * makes the retry in [start] safe.
+     */
+    @Volatile
+    private var serverSocket: ServerSocket = ServerSocket()
+
+    /**
+     * Why the last bind failed, or null once bound.
+     *
+     * The console cannot read this, but the log can, and "the port is not answering"
+     * without a reason is the state that made this hard to diagnose.
+     */
+    @Volatile
+    var lastBindFailure: String? = null
+        private set
+
+    /** Whether the port is bound right now. A failed bind leaves this false. */
+    val isRunning: Boolean get() = running.get()
 
     /** Fingerprint of [deviceSigner]'s public key; empty when there is no signer. */
     private val deviceKeyFingerprint: String =
@@ -170,24 +193,38 @@ class LocalDataServer(
     }
 
     fun start() {
-        if (!running.compareAndSet(false, true)) return
+        if (running.get()) return
 
+        // Bind before claiming to be running: a socket that failed to bind must not
+        // make start() look successful, or the caller has no way to tell that a retry
+        // is needed.
+        val socket = ServerSocket()
         try {
-            serverSocket.reuseAddress = true
-            serverSocket.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port))
+            socket.reuseAddress = true
+            socket.bind(InetSocketAddress(InetAddress.getByName(HOST), port))
         } catch (t: Throwable) {
+            runCatching { socket.close() }
             running.set(false)
-            log("local data plane could not bind $port: ${t.message}")
+            lastBindFailure = t.message ?: t.javaClass.simpleName
+            log("local data plane could not bind $HOST:$port: $lastBindFailure")
 
             return
         }
 
-        log("local data plane listening on 127.0.0.1:$boundPort")
+        serverSocket = socket
+        if (!running.compareAndSet(false, true)) {
+            runCatching { socket.close() }
+
+            return
+        }
+        lastBindFailure = null
+
+        log("local data plane listening on $HOST:${socket.localPort}")
         thread(isDaemon = true, name = "vyzorix-local-accept") {
             while (running.get()) {
                 val client =
                     try {
-                        serverSocket.accept()
+                        socket.accept()
                     } catch (t: Throwable) {
                         break
                     }
@@ -1413,6 +1450,7 @@ class LocalDataServer(
 
     companion object {
         const val PORT = 8765
+        const val HOST = "127.0.0.1"
 
         /** The only plaintext endpoint: liveness, with nothing but the device id in it. */
         const val HEALTH_PATH = "/__local/health"
