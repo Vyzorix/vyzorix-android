@@ -125,14 +125,41 @@ class RootScreenStreamer(
         )
 }
 
-/** True when a `su` binary is present. Presence is the honest signal; running it is the proof. */
+/** Root, established by running `su` rather than by finding it. */
 object RootProbe {
     private val CANDIDATES =
         listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su")
 
-    fun isRooted(): Boolean = CANDIDATES.any { File(it).exists() }
+    /**
+     * True when `su -c id` actually runs and answers as uid 0.
+     *
+     * A file at `/system/xbin/su` is not proof of root: a `userdebug` build ships one
+     * that SELinux refuses to execute for an untrusted app, and an existence check
+     * then reports tier 3 on a device where every root-only command fails. The tier
+     * is the promise the launcher makes about what it can start, so it is probed by
+     * running the thing rather than by looking at it.
+     */
+    fun isRooted(): Boolean = CANDIDATES.any { canEscalate(it) }
 
     fun suBinary(): String = CANDIDATES.firstOrNull { File(it).exists() } ?: "su"
+
+    /** Whether [binary] runs `id` and reports uid 0, within a short timeout. */
+    internal fun canEscalate(binary: String): Boolean =
+        runCatching {
+            if (!File(binary).exists()) return false
+
+            val process =
+                ProcessBuilder(binary, "-c", "id").redirectErrorStream(true).start()
+            val finished = process.waitFor(3, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+
+                return false
+            }
+            val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
+
+            process.exitValue() == 0 && output.contains("uid=0")
+        }.getOrDefault(false)
 }
 
 /** `adb [-s serial] shell <command>`, the argv the container's adb client expects. */

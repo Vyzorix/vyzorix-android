@@ -213,6 +213,71 @@ class ScreenManagerTest {
     }
 
     @Test
+    fun `launchPrimary carries an arbitrary intent's arguments`() {
+        val shell = FakeShell()
+        val screens = manager(shell, FakeStreamer())
+
+        screens.launchPrimary(
+            "com.example/com.example.Main",
+            forceStop = true,
+            intent =
+                LaunchIntent(
+                    action = "android.intent.action.VIEW",
+                    categories = listOf("android.intent.category.BROWSABLE"),
+                    data = "https://example.com/item/1",
+                    extras =
+                        listOf(
+                            IntentExtra("id", IntentExtra.Type.INT, "42"),
+                            IntentExtra("flag", IntentExtra.Type.BOOL, "true"),
+                            IntentExtra("ref", IntentExtra.Type.URI, "https://example.com"),
+                        ),
+                    flags = 0x10000000,
+                ),
+        )
+
+        assertEquals(
+            listOf(
+                "am",
+                "start-activity",
+                "-S",
+                "-a",
+                "android.intent.action.VIEW",
+                "-c",
+                "android.intent.category.BROWSABLE",
+                "-d",
+                "https://example.com/item/1",
+                "-f",
+                "268435456",
+                "--ei",
+                "id",
+                "42",
+                "--ez",
+                "flag",
+                "true",
+                "--eu",
+                "ref",
+                "https://example.com",
+                "-n",
+                "com.example/com.example.Main",
+            ),
+            shell.commands.last(),
+        )
+    }
+
+    @Test
+    fun `a plain launch is unchanged by the intent argument`() {
+        val shell = FakeShell()
+        val screens = manager(shell, FakeStreamer())
+
+        screens.launchPrimary("com.example/com.example.Main")
+
+        assertEquals(
+            listOf("am", "start-activity", "-n", "com.example/com.example.Main"),
+            shell.commands.last(),
+        )
+    }
+
+    @Test
     fun `a second screen does not rewrite the overlay setting`() {
         val shell = FakeShell().apply { displayDump = dump(17, 21) }
         val streamer = FakeStreamer()
