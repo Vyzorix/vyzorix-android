@@ -15,6 +15,7 @@ import com.vyzorix.bridge.apis.BatteryHistoryApi
 import com.vyzorix.bridge.apis.BluetoothControlApi
 import com.vyzorix.bridge.apis.BluetoothStateApi
 import com.vyzorix.bridge.apis.BrightnessApi
+import com.vyzorix.bridge.apis.BugreportApi
 import com.vyzorix.bridge.apis.BuildFingerprintApi
 import com.vyzorix.bridge.apis.CallCapabilityApi
 import com.vyzorix.bridge.apis.CallControlApi
@@ -24,6 +25,7 @@ import com.vyzorix.bridge.apis.ContainerRuntimeApi
 import com.vyzorix.bridge.apis.ContainerRuntimeSetApi
 import com.vyzorix.bridge.apis.ContainerStatusApi
 import com.vyzorix.bridge.apis.CpuInfoApi
+import com.vyzorix.bridge.apis.CrashBundleApi
 import com.vyzorix.bridge.apis.DefaultAppsApi
 import com.vyzorix.bridge.apis.DeveloperOptionsApi
 import com.vyzorix.bridge.apis.DeviceAdminActionApi
@@ -32,18 +34,25 @@ import com.vyzorix.bridge.apis.DeviceCredentialsApi
 import com.vyzorix.bridge.apis.DeviceInfoApi
 import com.vyzorix.bridge.apis.DeviceOwnerApi
 import com.vyzorix.bridge.apis.DeviceOwnerCapabilitiesApi
+import com.vyzorix.bridge.apis.DiagnoseApi
 import com.vyzorix.bridge.apis.DisplayInfoApi
 import com.vyzorix.bridge.apis.DnsServersApi
 import com.vyzorix.bridge.apis.DoNotDisturbApi
+import com.vyzorix.bridge.apis.EscalationAssistApi
 import com.vyzorix.bridge.apis.EscalationReconApi
+import com.vyzorix.bridge.apis.EventLogApi
+import com.vyzorix.bridge.apis.ExecProbeApi
 import com.vyzorix.bridge.apis.ExternalStorageApi
 import com.vyzorix.bridge.apis.FileDescriptorsApi
 import com.vyzorix.bridge.apis.FontScaleApi
+import com.vyzorix.bridge.apis.FsMetaApi
 import com.vyzorix.bridge.apis.HapticSettingsApi
 import com.vyzorix.bridge.apis.InputDevicesApi
 import com.vyzorix.bridge.apis.InputMethodApi
 import com.vyzorix.bridge.apis.InstalledAppsApi
+import com.vyzorix.bridge.apis.IntegrityScanApi
 import com.vyzorix.bridge.apis.KernelInfoApi
+import com.vyzorix.bridge.apis.LastCrashApi
 import com.vyzorix.bridge.apis.LauncherAppsApi
 import com.vyzorix.bridge.apis.LauncherFavouriteApi
 import com.vyzorix.bridge.apis.LauncherFavouritesApi
@@ -60,7 +69,10 @@ import com.vyzorix.bridge.apis.NetworkApi
 import com.vyzorix.bridge.apis.NetworkInterfacesApi
 import com.vyzorix.bridge.apis.NfcStateApi
 import com.vyzorix.bridge.apis.NotificationPolicyApi
+import com.vyzorix.bridge.apis.OutboxApi
+import com.vyzorix.bridge.apis.PackageDiffApi
 import com.vyzorix.bridge.apis.PackageInfoApi
+import com.vyzorix.bridge.apis.PackageInstallApi
 import com.vyzorix.bridge.apis.PackagesDumpApi
 import com.vyzorix.bridge.apis.PhoneStateApi
 import com.vyzorix.bridge.apis.PhoneStateDetailedApi
@@ -86,6 +98,9 @@ import com.vyzorix.bridge.apis.SystemPropertiesApi
 import com.vyzorix.bridge.apis.SystemUiStateApi
 import com.vyzorix.bridge.apis.ThermalApi
 import com.vyzorix.bridge.apis.TimeInfoApi
+import com.vyzorix.bridge.apis.TransferApi
+import com.vyzorix.bridge.apis.UiReadApi
+import com.vyzorix.bridge.apis.UiTapApi
 import com.vyzorix.bridge.apis.UsbAttachApi
 import com.vyzorix.bridge.apis.UsbBulkApi
 import com.vyzorix.bridge.apis.UsbClaimApi
@@ -97,9 +112,11 @@ import com.vyzorix.bridge.apis.UsbEventsApi
 import com.vyzorix.bridge.apis.UsbInterruptApi
 import com.vyzorix.bridge.apis.UsbReleaseApi
 import com.vyzorix.bridge.apis.UsbStateApi
+import com.vyzorix.bridge.apis.UserPromptApi
 import com.vyzorix.bridge.apis.UserRestrictionsApi
 import com.vyzorix.bridge.apis.VpnStateApi
 import com.vyzorix.bridge.apis.WallpaperApi
+import com.vyzorix.bridge.apis.WatchdogStateApi
 import com.vyzorix.bridge.apis.WifiControlApi
 import com.vyzorix.bridge.apis.WifiStateApi
 import com.vyzorix.bridge.apis.WirelessDebugApi
@@ -176,6 +193,7 @@ object ApiCatalogue {
             DeviceOwnerApi.NAME to DeviceOwnerApi,
             DeviceOwnerCapabilitiesApi.NAME to DeviceOwnerCapabilitiesApi,
             DeviceInfoApi.NAME to DeviceInfoApi,
+            DiagnoseApi.NAME to DiagnoseApi,
             DeviceAdminRequestApi.NAME to DeviceAdminRequestApi,
             DeviceAdminActionApi.NAME to DeviceAdminActionApi,
             DeviceCredentialsApi.NAME to DeviceCredentialsApi,
@@ -183,6 +201,21 @@ object ApiCatalogue {
             DnsServersApi.NAME to DnsServersApi,
             DoNotDisturbApi.NAME to DoNotDisturbApi,
             EscalationReconApi.NAME to EscalationReconApi,
+            TransferApi.NAME to TransferApi,
+            FsMetaApi.NAME to FsMetaApi,
+            IntegrityScanApi.NAME to IntegrityScanApi,
+            PackageDiffApi.NAME to PackageDiffApi,
+            UiTapApi.NAME to UiTapApi,
+            UiReadApi.NAME to UiReadApi,
+            UserPromptApi.NAME to UserPromptApi,
+            EscalationAssistApi.NAME to EscalationAssistApi,
+            OutboxApi.NAME to OutboxApi,
+            BugreportApi.NAME to BugreportApi,
+            CrashBundleApi.NAME to CrashBundleApi,
+            WatchdogStateApi.NAME to WatchdogStateApi,
+            LastCrashApi.NAME to LastCrashApi,
+            EventLogApi.NAME to EventLogApi,
+            ExecProbeApi.NAME to ExecProbeApi,
             ExternalStorageApi.NAME to ExternalStorageApi,
             FileDescriptorsApi.NAME to FileDescriptorsApi,
             FontScaleApi.NAME to FontScaleApi,
@@ -202,6 +235,7 @@ object ApiCatalogue {
             NfcStateApi.NAME to NfcStateApi,
             NotificationPolicyApi.NAME to NotificationPolicyApi,
             PackageInfoApi.NAME to PackageInfoApi,
+            PackageInstallApi.NAME to PackageInstallApi,
             PackagesDumpApi.NAME to PackagesDumpApi,
             PhoneStateApi.NAME to PhoneStateApi,
             PhoneStateDetailedApi.NAME to PhoneStateDetailedApi,

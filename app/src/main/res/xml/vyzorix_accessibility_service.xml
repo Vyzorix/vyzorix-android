@@ -2,14 +2,19 @@
 <!--
   The accessibility service's configuration.
 
-  Every observation is switched off. This service exists only to be a switch the
-  operator flips; it reads no screen content and performs no actions. Declaring the
-  capabilities explicitly (rather than relying on defaults) makes the intent
-  reviewable: a service that cannot observe anything cannot leak what it observes.
+  No observation is switched on: the service subscribes to no events, so enabling it
+  changes nothing about how the device behaves. `canRetrieveWindowContent` is the one
+  capability that must be true, because `ui_read` and `ui_tap` read the active window
+  on demand — without it `getRootInActiveWindow` returns null and both APIs would
+  report `unavailable` on a device where the service is plainly enabled.
+
+  Declaring the capabilities explicitly (rather than relying on defaults) keeps the
+  intent reviewable: nothing is observed in the background, and the screen is read
+  only for the duration of a request that names it.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:notificationTimeout="100"
     android:description="@string/vyzorix_accessibility_description" />

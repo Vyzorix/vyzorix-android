@@ -613,6 +613,14 @@ class CloudConnection(
                     handleTextFrame(raw)
                 }
 
+                override fun onFsFrame(bytes: ByteArray) {
+                    // A binary fs request is served by the same handler as the text one,
+                    // and answered in the same encoding it arrived in.
+                    if (!ensureFsHandler().handleBinary(bytes)) {
+                        Log.w(TAG, "dropped an fs frame that could not be served")
+                    }
+                }
+
                 override fun onPtyFrame(bytes: ByteArray) {
                     val relay = terminalRelay
                     if (relay == null) {
@@ -722,7 +730,11 @@ class CloudConnection(
 
     private fun ensureFsHandler(): FsRequestHandler =
         fsHandler
-            ?: FsRequestHandler(containerFs(), send = { text -> sendText(text) }).also {
+            ?: FsRequestHandler(
+                fs = containerFs(),
+                send = { text -> sendText(text) },
+                sendBinary = { frame -> sendBinary(frame) },
+            ).also {
                 fsHandler =
                     it
             }

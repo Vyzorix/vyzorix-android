@@ -68,6 +68,7 @@ device_admin_action      admin action
 device_admin_request     admin request
 device_credentials       device certs
 device_info              device
+diagnose                 device diagnose
 
 # --- Packages / apps ---
 installed_apps           apps
@@ -82,6 +83,21 @@ storage                  storage
 storage_volumes          storage volumes
 storage_all_files        storage all
 escalation_recon      esc
+exec_probe            esc exec
+transfer              diag transfer
+fs_meta                  mounts meta
+package_diff             apps diff
+ui_tap                   ui tap
+ui_read                  ui read
+user_prompt              prompt ask
+escalation_assist        esc assist
+integrity_scan           diag integrity
+outbox                   diag outbox
+bugreport                diag bugreport
+crash_bundle             diag bundle
+watchdog_state           diag watchdog
+last_crash               diag last-crash
+event_log                diag events
 external_storage         storage external
 mount_points             mounts
 file_descriptors         fds
@@ -148,6 +164,7 @@ launcher_favourites      apps favourites
 app_activities           apps activities
 app_launch               apps open
 app_launch_display       apps open-screen
+package_install          apps install
 screen_list              screen list
 screen_create            screen create
 screen_destroy           screen destroy

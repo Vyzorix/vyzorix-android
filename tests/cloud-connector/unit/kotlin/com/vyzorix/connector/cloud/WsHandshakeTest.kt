@@ -57,6 +57,8 @@ class WsHandshakeTest {
 
                     override fun onPtyFrame(bytes: ByteArray) = Unit
 
+                    override fun onFsFrame(bytes: ByteArray) = Unit
+
                     override fun onConnected() = Unit
 
                     override fun onDisconnected(

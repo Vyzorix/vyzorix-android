@@ -167,6 +167,8 @@ class CloudEnrollmentE2ETest {
 
                         override fun onPtyFrame(bytes: ByteArray) = Unit
 
+                        override fun onFsFrame(bytes: ByteArray) = Unit
+
                         override fun onConnected() {
                             connected.countDown()
                         }

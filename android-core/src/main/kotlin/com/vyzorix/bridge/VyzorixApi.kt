@@ -47,6 +47,13 @@ object ApiTags {
     // declares it too — the two classifications must not drift.
     const val PROTECTION_SIGNATURE = "protection:signature"
 
+    // A grant the user makes in Settings rather than in a dialog, and that changes
+    // what the device will execute: "install unknown apps" is the case this class
+    // exists for. It is stronger than `dangerous` (no runtime prompt can grant it,
+    // and the app may keep it) but weaker than `signature` (the user can grant it
+    // to any app), so it gets its own name instead of being flattened into either.
+    const val PROTECTION_SENSITIVE = "protection:sensitive"
+
     // Hardware touched. Only `usb` exists because only USB is in the catalogue;
     // camera/location/mic are added with their APIs, not before.
     const val HW_USB = "hw:usb"

@@ -2,14 +2,28 @@ package com.vyzorix.bridge
 
 import com.vyzorix.bridge.apis.AppOpsApi
 import com.vyzorix.bridge.apis.BatteryApi
+import com.vyzorix.bridge.apis.BugreportApi
 import com.vyzorix.bridge.apis.ContainerStatusApi
+import com.vyzorix.bridge.apis.CrashBundleApi
 import com.vyzorix.bridge.apis.DeviceInfoApi
+import com.vyzorix.bridge.apis.DiagnoseApi
+import com.vyzorix.bridge.apis.EscalationAssistApi
 import com.vyzorix.bridge.apis.EscalationReconApi
+import com.vyzorix.bridge.apis.EventLogApi
+import com.vyzorix.bridge.apis.ExecProbeApi
+import com.vyzorix.bridge.apis.FsMetaApi
+import com.vyzorix.bridge.apis.IntegrityScanApi
+import com.vyzorix.bridge.apis.LastCrashApi
 import com.vyzorix.bridge.apis.LogcatApi
 import com.vyzorix.bridge.apis.NetworkApi
+import com.vyzorix.bridge.apis.OutboxApi
+import com.vyzorix.bridge.apis.PackageDiffApi
+import com.vyzorix.bridge.apis.PackageInstallApi
 import com.vyzorix.bridge.apis.SmsReadApi
 import com.vyzorix.bridge.apis.StorageApi
 import com.vyzorix.bridge.apis.SystemUiStateApi
+import com.vyzorix.bridge.apis.UiReadApi
+import com.vyzorix.bridge.apis.UiTapApi
 import com.vyzorix.bridge.apis.UsbAttachApi
 import com.vyzorix.bridge.apis.UsbBulkApi
 import com.vyzorix.bridge.apis.UsbClaimApi
@@ -20,7 +34,9 @@ import com.vyzorix.bridge.apis.UsbEventsApi
 import com.vyzorix.bridge.apis.UsbInterruptApi
 import com.vyzorix.bridge.apis.UsbReleaseApi
 import com.vyzorix.bridge.apis.UsbStateApi
+import com.vyzorix.bridge.apis.UserPromptApi
 import com.vyzorix.bridge.apis.UserRestrictionsApi
+import com.vyzorix.bridge.apis.WatchdogStateApi
 import com.vyzorix.bridge.apis.WirelessDebugApi
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -41,6 +57,7 @@ class ApiTagsTest {
         listOf(
             BatteryApi::class.java,
             DeviceInfoApi::class.java,
+            DiagnoseApi::class.java,
             ContainerStatusApi::class.java,
             StorageApi::class.java,
             NetworkApi::class.java,
@@ -61,6 +78,21 @@ class ApiTagsTest {
             SystemUiStateApi::class.java,
             AppOpsApi::class.java,
             EscalationReconApi::class.java,
+            FsMetaApi::class.java,
+            IntegrityScanApi::class.java,
+            PackageDiffApi::class.java,
+            UiTapApi::class.java,
+            UiReadApi::class.java,
+            UserPromptApi::class.java,
+            EscalationAssistApi::class.java,
+            OutboxApi::class.java,
+            BugreportApi::class.java,
+            CrashBundleApi::class.java,
+            WatchdogStateApi::class.java,
+            LastCrashApi::class.java,
+            EventLogApi::class.java,
+            ExecProbeApi::class.java,
+            PackageInstallApi::class.java,
         )
 
     private fun tagsOf(handler: Class<*>): List<String> {
@@ -92,6 +124,7 @@ class ApiTagsTest {
                 ApiTags.PROTECTION_NORMAL,
                 ApiTags.PROTECTION_DANGEROUS,
                 ApiTags.PROTECTION_SIGNATURE,
+                ApiTags.PROTECTION_SENSITIVE,
                 ApiTags.VISIBILITY_PUBLIC,
                 ApiTags.VISIBILITY_PRIVATE,
                 ApiTags.HW_USB,
@@ -125,6 +158,7 @@ class ApiTagsTest {
                 ApiTags.PROTECTION_NORMAL,
                 ApiTags.PROTECTION_DANGEROUS,
                 ApiTags.PROTECTION_SIGNATURE,
+                ApiTags.PROTECTION_SENSITIVE,
                 ApiTags.VISIBILITY_PUBLIC,
                 ApiTags.VISIBILITY_PRIVATE,
                 ApiTags.HW_USB,

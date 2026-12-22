@@ -1,5 +1,6 @@
 package com.vyzorix.connector.cloud
 
+import com.vyzorix.connector.fs.FsFrame
 import com.vyzorix.connector.identity.DeviceSigner
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -73,6 +74,15 @@ class DeviceWsClient(
         /** A binary PTY frame arrived. */
         fun onPtyFrame(bytes: ByteArray)
 
+        /**
+         * A binary filesystem frame arrived.
+         *
+         * Binary frames are multiplexed by their first byte, which is the channel: the
+         * PTY channel is 0x01 and the filesystem channel 0x02. Without the split every
+         * fs frame would be handed to the terminal relay and logged as malformed.
+         */
+        fun onFsFrame(bytes: ByteArray)
+
         /** The connection is up. Used to re-fetch the config by version. */
         fun onConnected()
 
@@ -125,11 +135,15 @@ class DeviceWsClient(
         val canonical = Signatures.connect(deviceId, timestamp, nonce)
         val signature = signer.sign(canonical, urlSafe = true)
 
+        // `fs_frame=binary` advertises the binary filesystem frame. It is a capability,
+        // not a version: the server serves the JSON+base64 pair to a device that does not
+        // ask, so an old APK and a new server keep working in both directions.
         val url =
             "$baseUrl/v1/device/$deviceId/stream" +
                 "?sig_timestamp=${encode(timestamp)}" +
                 "&sig_nonce=${encode(nonce)}" +
-                "&sig_signature=${encode(signature)}"
+                "&sig_signature=${encode(signature)}" +
+                "&fs_frame=binary"
 
         return Request.Builder().url(url).build()
     }
@@ -162,7 +176,18 @@ class DeviceWsClient(
             bytes: ByteString,
         ) {
             if (gen != generation.get()) return
-            listener.onPtyFrame(bytes.toByteArray())
+
+            val raw = bytes.toByteArray()
+
+            // The channel byte decides who decodes the frame. Anything that is not the
+            // fs channel goes to the terminal relay, which is what it always did: an
+            // unknown or empty frame is rejected there and logged, not silently dropped
+            // here.
+            if (FsFrame.isFsFrame(raw)) {
+                listener.onFsFrame(raw)
+            } else {
+                listener.onPtyFrame(raw)
+            }
         }
 
         override fun onClosed(

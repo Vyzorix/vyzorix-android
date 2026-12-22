@@ -7,6 +7,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.vyzorix.agent.firebase.SignedDeviceApi
 import com.vyzorix.agent.firebase.VyzorixFirebase
 import com.vyzorix.agent.net.ConnectivityProbe
+import com.vyzorix.bridge.apis.AgentDiagnostics
 import com.vyzorix.connector.CloudConnectionFactory
 import com.vyzorix.connector.command.PresetHooks
 import com.vyzorix.container.ContainerConfig
@@ -42,6 +43,10 @@ class VyzorixApplication : Application() {
         // OkHttp and the build config, so it lives here and the connector asks for
         // the cached answer.
         PresetHooks.installProbe { ConnectivityProbe.lastJson() }
+
+        // Records this process start and any exit reasons the platform kept,
+        // so a death that happened while nothing was running is still visible.
+        AgentDiagnostics.ensureStarted(this)
 
         // Firebase, the connectivity probe and the FCM token upload all run off the
         // main thread. Firebase init installs App Check and Analytics and can take
