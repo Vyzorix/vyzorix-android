@@ -40,8 +40,8 @@ android-targetSdk = "28"
 # The app's own version. Single source: the update checker compares the server's
 # version_code against android-appVersionCode, and the release that publishes an APK
 # must carry the same number. Bump both together.
-android-appVersionCode = "19"
-android-appVersionName = "0.2.9"
+android-appVersionCode = "32"
+android-appVersionName = "0.2.22"
 
 # AndroidX
 androidx-annotation = "1.7.1"

@@ -282,11 +282,11 @@ fun Double.finiteOrZero(): Double = if (isFinite()) this else 0.0
 /**
  * The frame with every non-finite float replaced by zero.
  *
- * Some platforms return NaN from a metric they cannot compute — the Nokia C22's
- * `PowerManager.getThermalHeadroom` is the known one. kotlinx.serialization refuses
- * to encode NaN, and the resulting exception on the telemetry thread killed the
- * whole process, which then restarted, reported telemetry and died again. Sanitising
- * here means one uncomputable metric cannot take the agent down.
+ * Some platforms return NaN from a metric they cannot compute — thermal headroom is
+ * the known one. kotlinx.serialization refuses to encode NaN, and the resulting
+ * exception on the telemetry thread killed the whole process, which then restarted,
+ * reported telemetry and died again. Sanitising here means one uncomputable metric
+ * cannot take the agent down.
  */
 @Suppress("LongMethod")
 fun TelemetryFrame.sanitized(): TelemetryFrame =

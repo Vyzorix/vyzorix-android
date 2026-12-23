@@ -10,6 +10,24 @@
          manifest's sake. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- The bridge permission. `signature` is the whole security model: only an app
+         signed with the same certificate can hold it, so the platform — not a token in
+         a file — decides who may bind. A sibling signed with another key is refused at
+         bind time and there is nothing to leak. -->
+    <permission
+        android:name="com.vyzorix.agent.permission.BRIDGE"
+        android:protectionLevel="signature" />
+
+    <!-- Requested so the agent may bind the probe's headless service: a signature-level
+         permission is only granted to a caller that asks for it. -->
+    <uses-permission android:name="com.vyzorix.launchdiag.permission.HEADLESS" />
+
+    <!-- The probe is the one app this agent binds: it has no activity, so it is started
+         headlessly through its service, and the platform requires it to be visible. -->
+    <queries>
+        <package android:name="com.vyzorix.launchdiag" />
+    </queries>
+
     <application>
         <service
             android:name="com.vyzorix.service.VyzorixForegroundService"
@@ -71,6 +89,14 @@
         <receiver
             android:name="com.vyzorix.bridge.apis.PromptReceiver"
             android:exported="false" />
+
+        <!-- The sibling bridge: one Messenger, a pinned caller list and a fixed API
+             allowlist (see BridgePolicy). Exported because another app must bind it,
+             and gated by the signature permission above. -->
+        <service
+            android:name="com.vyzorix.bridge.BridgeService"
+            android:exported="true"
+            android:permission="com.vyzorix.agent.permission.BRIDGE" />
 
     </application>
 

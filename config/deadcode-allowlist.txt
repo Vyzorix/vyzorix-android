@@ -145,3 +145,10 @@ kotlin-unused-decl:onUpgrade                 # framework callback on a schema bu
 # The loopback server binds port 0 and reports the ephemeral port it got, which is
 # what the cloud-connector test uses to build its base URL.
 kotlin-unused-const:boundPort                # ephemeral port, read by the loopback test
+
+# --- Sibling bridge (2026-12-22) ---
+# The component name the probe binds. The probe is a separate APK and cannot import
+# this class, so it spells the same string in its own `AgentBridge`; this constant is
+# the agent's half of that contract and `BridgePolicyTest` is what keeps the two in
+# step. Deleting it would leave the contract stated only in the test.
+kotlin-test-only-decl:COMPONENT              # cross-APK component name; pinned by BridgePolicyTest

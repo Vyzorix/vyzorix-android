@@ -69,6 +69,7 @@ device_admin_request     admin request
 device_credentials       device certs
 device_info              device
 diagnose                 device diagnose
+agent_report             diag report
 
 # --- Packages / apps ---
 installed_apps           apps

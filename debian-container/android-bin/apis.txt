@@ -19,6 +19,7 @@
 accessibility
 adb_shell
 adb_shell_set
+agent_report
 airplane_mode
 app_activities
 app_launch
