@@ -59,6 +59,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- Receives the outcome of a PackageInstaller session started by
+             package_install. Not exported: only the PendingIntent we create can
+             address it. -->
+        <receiver
+            android:name="com.vyzorix.bridge.apis.InstallResultReceiver"
+            android:exported="false" />
+
+        <!-- Records which choice the user made on a user_prompt notification. Not
+             exported: only the PendingIntent we create can address it. -->
+        <receiver
+            android:name="com.vyzorix.bridge.apis.PromptReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>

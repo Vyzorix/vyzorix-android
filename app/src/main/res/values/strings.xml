@@ -14,5 +14,5 @@
 
 Enabling this does two things. First, it posts the persistent Vyzorix notification, whose "Start Vyzorix" action starts the agent. Second, it hides the Vyzorix launcher icon, because a headless agent has nothing to open once it is armed; turning this switch off brings the icon back.
 
-This service observes nothing and acts on nothing. It does not read your screen, does not read what you type, does not tap or scroll for you, and does not look at other apps. It receives no accessibility events and performs no accessibility actions — the switch is its entire purpose. Nothing about your activity on this device is collected by it.</string>
+This service observes nothing in the background. It receives no accessibility events, keeps no history, and does not look at other apps. It reads the current screen only when a Vyzorix console session that is authorised for this device explicitly asks it to — that is how the agent confirms that a dialog really appeared, or performs the one tap an install needs. Nothing about your activity on this device is collected between those requests.</string>
 </resources>

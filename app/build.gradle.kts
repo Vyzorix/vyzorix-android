@@ -125,6 +125,23 @@ fun requireCloudConfigForRelease() {
 
 requireCloudConfigForRelease()
 
+/** The newest `apksigner` in the SDK this build uses, or null. */
+fun apksignerBinary(): File? {
+    val roots =
+        listOfNotNull(
+            runCatching { android.sdkDirectory }.getOrNull(),
+            System.getenv("ANDROID_SDK_ROOT")?.let(::File),
+            System.getenv("ANDROID_HOME")?.let(::File),
+        )
+
+    return roots
+        .map { File(it, "build-tools") }
+        .filter { it.isDirectory }
+        .flatMap { dir -> dir.listFiles().orEmpty().sortedByDescending { it.name } }
+        .map { File(it, "apksigner") }
+        .firstOrNull { it.isFile && it.canExecute() }
+}
+
 /**
  * A signing value from a Gradle property, then the environment, then null.
  *
@@ -132,6 +149,7 @@ requireCloudConfigForRelease()
  * passwords from `-PkeystoreFile=...` or `VYZORIX_KEYSTORE_FILE`, and a build without
  * them simply stays unsigned (which is what `gate` and a debug build want).
  */
+
 fun signingValue(
     property: String,
     env: String,
@@ -433,6 +451,19 @@ android {
         }
     }
 
+    // A release artefact that is not signed cannot be installed over a previous one, so
+    // `-PrequireSigning` turns the absence of a key into a configuration failure rather
+    // than an unsigned APK that looks like a release. CI passes it; a checkout with no
+    // key does not, which is why the default stays permissive.
+    if (project.hasProperty("requireSigning") && signingConfigs.findByName("release") == null) {
+        throw GradleException(
+            "requireSigning was requested but no release keystore was found. Set " +
+                "VYZORIX_KEYSTORE_FILE / VYZORIX_KEYSTORE_PASSWORD / VYZORIX_KEY_ALIAS / " +
+                "VYZORIX_KEY_PASSWORD (or the matching -P properties). See " +
+                "doc/RELEASE_SIGNING.md.",
+        )
+    }
+
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
@@ -445,6 +476,63 @@ android {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             isShrinkResources = false
+        }
+    }
+
+    tasks.register("verifyReleaseSignature") {
+        group = "verification"
+        // Without this the task can be scheduled before the APK exists and fail for the
+        // wrong reason — which is exactly what happened the first time it ran.
+        dependsOn("assembleRelease")
+        description = "Fails unless the release APK verifies against the release key."
+
+        val apkDir = layout.buildDirectory.dir("outputs/apk/release")
+        val configured = signingConfigs.findByName("release") != null
+
+        doLast {
+            if (!configured) {
+                throw GradleException(
+                    "the release build is unsigned: no keystore was supplied (doc/RELEASE_SIGNING.md)",
+                )
+            }
+
+            val apks =
+                apkDir
+                    .get()
+                    .asFile
+                    .listFiles { f -> f.name.endsWith(".apk") }
+                    .orEmpty()
+            if (apks.isEmpty()) {
+                throw GradleException("no release APK was produced")
+            }
+
+            // `apksigner` is the authority, and the only check that means anything: a
+            // minSdk-26 build is signed with the v2/v3 scheme and carries no
+            // META-INF/*.RSA block, so looking for one would call a signed APK unsigned.
+            val apksigner =
+                apksignerBinary()
+                    ?: throw GradleException(
+                        "apksigner was not found; set ANDROID_SDK_ROOT so the signature can be checked",
+                    )
+
+            for (apk in apks) {
+                val process =
+                    ProcessBuilder(apksigner.path, "verify", "--print-certs", apk.path)
+                        .redirectErrorStream(true)
+                        .start()
+                val output = process.inputStream.bufferedReader().readText()
+                if (process.waitFor() != 0) {
+                    throw GradleException("${apk.name} does not verify: $output")
+                }
+
+                val signer =
+                    output
+                        .lineSequence()
+                        .firstOrNull { it.contains("certificate DN") }
+                        ?.substringAfter("certificate DN: ")
+                        .orEmpty()
+                logger.lifecycle("signed: ${apk.name} (${apk.length()} bytes, $signer)")
+            }
         }
     }
 

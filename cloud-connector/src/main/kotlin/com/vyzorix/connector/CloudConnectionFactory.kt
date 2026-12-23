@@ -2,6 +2,8 @@ package com.vyzorix.connector
 
 import android.content.Context
 import android.os.Build
+import com.vyzorix.bridge.apis.AdbShellTier
+import com.vyzorix.bridge.apis.ShellTierHolder
 import com.vyzorix.capability.PtyBroker
 import com.vyzorix.connector.cloud.DeviceRequestSigner
 import com.vyzorix.connector.cloud.DeviceWsClient
@@ -406,6 +408,11 @@ object CloudConnectionFactory {
         assetInstall: AssetInstallHandler? = null,
     ): Map<String, CommandExecutor> =
         buildMap {
+            // The bridge APIs cannot reach the container themselves; this is where the
+            // connector publishes the device-shell tier they may use (bugreport's full
+            // dumpstate, and anything else that needs uid 2000).
+            ShellTierHolder.install(AdbShellTier(PtyContainerExec(context)))
+
             putAll(commandExecutorMap(context))
             // Only registered when the app supplied a handler: an unwired build must
             // report the command as unknown rather than accept and drop it.

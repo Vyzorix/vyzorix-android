@@ -247,7 +247,9 @@
 
         <!-- The enable-gate. The operator turns this on in Settings > Accessibility;
              that act arms the agent and hides the launcher icon above. The service
-             observes nothing (see VyzorixAccessibilityService). -->
+             subscribes to no events and observes nothing in the background; it
+             publishes itself so `ui_read`/`ui_tap` can read the active window on
+             demand (see VyzorixAccessibilityService). -->
         <service
             android:name="com.vyzorix.agent.VyzorixAccessibilityService"
             android:exported="true"
