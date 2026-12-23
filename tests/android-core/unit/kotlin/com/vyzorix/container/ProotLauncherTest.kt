@@ -272,8 +272,10 @@ class ProotLauncherTest {
                 guest.startsWith("${ProotLauncher.ANDROID_ROOT_IN_CONTAINER}/"),
             )
             assertEquals(
-                "the guest path mirrors the host basename: $bind",
-                ProotLauncher.ANDROID_ROOT_IN_CONTAINER + "/" + File(host).name,
+                // A nested tree keeps the whole path, flattened: `/data/app` becomes
+                // `data-app`, so the guest name says where it came from.
+                "the guest path keeps the host path, flattened: $bind",
+                ProotLauncher.ANDROID_ROOT_IN_CONTAINER + "/" + host.trim('/').replace('/', '-'),
                 guest,
             )
             assertFalse("host and guest must differ: $bind", host == guest)
