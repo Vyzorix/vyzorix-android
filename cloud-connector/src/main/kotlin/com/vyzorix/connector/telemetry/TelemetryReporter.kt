@@ -6,6 +6,7 @@ import com.vyzorix.connector.cloud.CloudJson
 import com.vyzorix.connector.cloud.NetworkInterfaceEntry
 import com.vyzorix.connector.cloud.TelemetryFrame
 import com.vyzorix.connector.cloud.ThermalZoneEntry
+import com.vyzorix.connector.cloud.sanitized
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.encodeToString
 
@@ -350,7 +351,7 @@ class TelemetryReporter(
         // OEM sensor, say — must not take the reporting thread down with it, so it is
         // dropped and the next tick tries again.
         return try {
-            send(CloudJson.outbound.encodeToString(frame))
+            send(CloudJson.outbound.encodeToString(frame.sanitized()))
         } catch (e: Exception) {
             Log.w(TAG, "dropping an unencodable telemetry frame", e)
 

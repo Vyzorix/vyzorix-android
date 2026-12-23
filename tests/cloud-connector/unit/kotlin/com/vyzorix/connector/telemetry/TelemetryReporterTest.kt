@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -258,24 +259,38 @@ class TelemetryReporterTest {
     }
 
     /**
-     * A non-finite reading must not take the reporting thread down with it.
+     * A non-finite reading is reported as zero rather than failing to encode.
      *
-     * `PowerManager.getThermalHeadroom` answers NaN on a device with no headroom
-     * model (the Nokia C22 does), and the encoder refuses special floating-point
-     * values — which used to throw on the telemetry thread and kill the process.
+     * `PowerManager.getThermalHeadroom` answers NaN when the platform has no headroom
+     * model for the device, and kotlinx.serialization refuses special floating-point
+     * values — which threw on the telemetry thread and killed the process every interval.
+     * 0.2.20 shipped this fix in the APK; it is ported here so the source matches it.
      */
     @Test
-    fun `a non-finite reading is dropped instead of thrown`() {
+    fun `a non-finite reading is reported as zero`() {
         val out = CapturingSend()
         val nanSource =
             TelemetryReporter.TelemetrySource {
-                TelemetryReporter.Sample(uptimeSeconds = 1, thermalHeadroom = Double.NaN)
+                TelemetryReporter.Sample(
+                    uptimeSeconds = 1,
+                    thermalHeadroom = Double.NaN,
+                    cpuCorePercent = listOf(Double.NaN, 12.5),
+                    thermalZones = listOf(ThermalZoneEntry(name = "cpu", tempC = Double.NaN)),
+                )
             }
 
         val sent =
-            TelemetryReporter(source = nanSource, send = out::send, deviceId = "dev-1").reportOnce()
+            TelemetryReporter(source = nanSource, send = out::send, deviceId = "dev-1")
+                .reportOnce()
 
-        assertFalse(sent)
-        assertTrue("nothing may reach the wire", out.frames.isEmpty())
+        assertTrue(sent)
+        val frame = parse(out.frames.single())
+        assertEquals(0.0, frame.number("thermalHeadroom"), 0.0)
+        assertEquals(
+            listOf(0.0, 12.5),
+            (frame["cpuCorePercent"] as JsonArray).map { (it as JsonPrimitive).double },
+        )
+        val zone = (frame["thermalZones"] as JsonArray)[0] as JsonObject
+        assertEquals(0.0, (zone["tempC"] as JsonPrimitive).double, 0.0)
     }
 }

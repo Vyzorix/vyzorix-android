@@ -276,6 +276,38 @@ data class TelemetryFrame(
     @SerialName("appDigests") val appDigests: Map<String, String> = emptyMap(),
 )
 
+/**
+ * A reading that cannot go on the wire, treated as "no reading".
+ *
+ * `PowerManager.getThermalHeadroom` answers NaN when the platform has no headroom
+ * model for the device, and kotlinx.serialization refuses non-finite values. Unguarded,
+ * that threw while encoding, on the telemetry thread, which takes the whole process
+ * down every reporting interval.
+ */
+fun Double.finiteOrZero(): Double = if (isFinite()) this else 0.0
+
+/** Every floating-point reading in the frame, made encodable. */
+fun TelemetryFrame.sanitized(): TelemetryFrame =
+    copy(
+        thermalTemp = thermalTemp.finiteOrZero(),
+        cpuPercent = cpuPercent.finiteOrZero(),
+        load1 = load1.finiteOrZero(),
+        load5 = load5.finiteOrZero(),
+        load15 = load15.finiteOrZero(),
+        memoryPercent = memoryPercent.finiteOrZero(),
+        appHeapPercent = appHeapPercent.finiteOrZero(),
+        gpuPercent = gpuPercent.finiteOrZero(),
+        batteryTemperatureC = batteryTemperatureC.finiteOrZero(),
+        networkUtilizationPercent = networkUtilizationPercent.finiteOrZero(),
+        thermalHeadroom = thermalHeadroom.finiteOrZero(),
+        displayRefreshRateHz = displayRefreshRateHz.finiteOrZero(),
+        latitude = latitude.finiteOrZero(),
+        longitude = longitude.finiteOrZero(),
+        locationAccuracyM = locationAccuracyM.finiteOrZero(),
+        cpuCorePercent = cpuCorePercent.map { it.finiteOrZero() },
+        thermalZones = thermalZones.map { it.copy(tempC = it.tempC.finiteOrZero()) },
+    )
+
 /** Reads just the `type` of an inbound frame, without decoding the rest. */
 @Suppress("SwallowedException")
 fun frameTypeOf(raw: String): String? =
