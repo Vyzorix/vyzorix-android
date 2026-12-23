@@ -26,8 +26,11 @@ Most people have an old Android phone in a drawer. This agent turns it into some
 useful: a real Debian userspace, running on the phone, reachable from any browser, with a
 shell, your own services, and an app runtime.
 
-It is built for **one to five devices** — a retired handset, a spare phone, a couple of
-test units — not for large estates or device farms. It is also **not production
+It is built for **1–100 devices per estate** — a retired handset, a spare phone, a couple
+of test units, or a small fleet — and up to **500 devices per organisation** when the
+estate includes a farm. Both caps are set on the server per instance
+(`MAX_DEVICES_PER_ESTATE`, default 100; `MAX_DEVICES_PER_ORGANIZATION`, default 500).
+It is also **not production
 infrastructure**: the container is a `proot` userspace inside an app, so it has neither
 the isolation nor the operational guarantees of a real server or VM. Treat it as a
 personal lab, a home server, or a place to run side projects.

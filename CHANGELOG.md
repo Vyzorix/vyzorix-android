@@ -1,5 +1,94 @@
 # Changelog
 
+## [mini 0.0.1] — 2026-12-12
+
+The bootstrap APK: a tiny, same-package agent that installs first and then updates
+itself to the full agent. It ships as `vyzorix-mini-v0.0.1.apk` alongside the full
+agent in the `app-v0.2.10` release.
+
+### Bootstrap
+
+- New `:mini` module: `applicationId com.vyzorix.agent` (the same package as the full
+  agent), `versionCode 1`, `versionName 0.0.1-mini`, `targetSdk 34`, ~12 MB, signed
+  with the same release key. The full agent (higher versionCode, same key) installs
+  over it as an update with data preserved.
+- Tiny permission set — INTERNET, network state, wake lock, notifications, foreground
+  service (`specialUse`) and request-install-packages. No SMS, calls, camera,
+  location, usage access or all-files permissions, so the first install has fewer
+  prompts and Play Protect has less to flag.
+- Reuses `:cloud-connector` for enrollment, the WebSocket, the OTA update client and
+  the push plane. It carries no container engines and no rootfs.
+- First run enrolls, shows the pairing code, checks OTA and posts the standing
+  "Accept install" notification. The full agent installs over it.
+
+### Start path — the accessibility gate
+
+- **No launcher activity.** The mini cannot be opened as an app: `MiniActivity` and
+  the boot receiver were removed, and `MiniApplication` no longer starts the service.
+- The full agent's enable-gate is ported under the **same component name** as the
+  full agent, `com.vyzorix.agent.VyzorixAccessibilityService`. That is deliberate:
+  Android keys the accessibility grant by component, so the mini → full update keeps
+  it instead of revoking it. Enabling it in Settings → Accessibility posts
+  **"Vyzorix is ready"** with a **Start Vyzorix** action (notification id 101,
+  channel `vyzorix.mini.start`).
+- The notification's `PendingIntent.getForegroundService(ACTION_START)` is the only
+  way to start `MiniService`. The service cancels the prompt and posts its foreground
+  notification (id 100). The gate checks `MiniService.running`, so it does not
+  re-prompt an already-running agent.
+- A headless app cannot request POST_NOTIFICATIONS at runtime. If notifications are
+  denied, the gate shows a Toast asking the user to allow notifications and re-toggle
+  the switch. The accessibility description explains that the service observes
+  nothing and acts on nothing.
+
+### Fixes
+
+- The cloud link is built and started on a worker thread. On a slow device the
+  Keystore and enroll work overran the service-start window and ANR'd.
+- The foreground-service notification has its own id (100), so it no longer collides
+  with `DeviceNotification` id 1 on a different channel.
+- The OTA download resumes from the partial file with a `Range` request, and a
+  reconnect re-offers the staged, verified APK instead of re-downloading it, so a
+  restart or a cancelled install does not lose progress.
+- The bootstrap build honours the documented `cloud_url` runtime override for test
+  builds. With no launcher there is no in-app entry point; a test build writes the
+  preference directly.
+
+### Verified
+
+- Installs cleanly on an Android 13 x86_64 emulator (no Play Store, so Play Protect is
+  not exercised); enrolls and posts the pairing notification; OTA downloads the full
+  APK and the SHA-256 matches; the full agent installs over it.
+- With the gate: the accessibility service binds, the start notification appears,
+  tapping Start Vyzorix starts the foreground service and the cloud link, and the
+  device reconnects as the claimed device.
+- Installing the full agent over the mini leaves the accessibility grant in place
+  (same component name); the full agent's service is bound automatically and its
+  "Not running. Tap Start Vyzorix to begin." notification replaces the mini's.
+- Artifact: `vyzorix-mini-v0.0.1.apk`, 12,199,321 bytes, sha256
+  `48e29cca54c59011892ae55e4fc40829dc6925b5026ede87ea4fa5587ba419b1`.
+
+## [0.2.11] — 2026-12-12
+
+### Accessibility
+- A `MY_PACKAGE_REPLACED` receiver restores the launcher icon after an update and,
+  when the accessibility grant is missing, posts "Vyzorix updated" with **Open
+  accessibility** and **App info** actions (the latter for Android's "Allow
+  restricted settings" step).
+- The accessibility component name is stable across the mini and the full agent, so
+  a grant made once is not revoked by a normal update.
+
+### OTA updates
+- A partial APK download resumes from the file with an HTTP `Range` request; a
+  network drop no longer restarts from zero.
+- A reconnect re-offers the staged, verified APK instead of re-downloading it, so a
+  cancelled or restarted install keeps its progress and its prompt.
+
+### Mini bootstrap
+- The mini version now tracks the release (`<version>-mini`) with a versionCode
+  below the full agent's (not always `0.0.1` / `1`), so published bootstrap builds
+  are distinguishable. `scripts/release-apk.sh` derives both and accepts
+  `--notes-file` for the release changelog.
+
 ## [0.2.10] — 2026-12-08
 
 ### Hosted apps

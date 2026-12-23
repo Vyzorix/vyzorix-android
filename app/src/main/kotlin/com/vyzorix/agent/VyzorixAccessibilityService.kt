@@ -49,10 +49,14 @@ class VyzorixAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        Log.i(TAG, "accessibility enabled; hiding the launcher icon and arming the agent")
-
-        LauncherIcon.setHidden(this, hidden = true)
-        DeviceNotification(this).needsStart()
+        // The gate must never crash on a notification/metadata failure: the OS
+        // disables a malfunctioning accessibility service, which would lose the
+        // grant. The switch's job is to stay bound.
+        runCatching {
+            Log.i(TAG, "accessibility enabled; hiding the launcher icon and arming the agent")
+            LauncherIcon.setHidden(this, hidden = true)
+            DeviceNotification(this).needsStart()
+        }.onFailure { Log.e(TAG, "could not arm the start notification", it) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

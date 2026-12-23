@@ -276,6 +276,41 @@ data class TelemetryFrame(
     @SerialName("appDigests") val appDigests: Map<String, String> = emptyMap(),
 )
 
+/** Coerces a non-finite float to zero: NaN and Infinity are not valid JSON. */
+fun Double.finiteOrZero(): Double = if (isFinite()) this else 0.0
+
+/**
+ * The frame with every non-finite float replaced by zero.
+ *
+ * Some platforms return NaN from a metric they cannot compute — the Nokia C22's
+ * `PowerManager.getThermalHeadroom` is the known one. kotlinx.serialization refuses
+ * to encode NaN, and the resulting exception on the telemetry thread killed the
+ * whole process, which then restarted, reported telemetry and died again. Sanitising
+ * here means one uncomputable metric cannot take the agent down.
+ */
+@Suppress("LongMethod")
+fun TelemetryFrame.sanitized(): TelemetryFrame =
+    copy(
+        thermalTemp = thermalTemp.finiteOrZero(),
+        cpuPercent = cpuPercent.finiteOrZero(),
+        load1 = load1.finiteOrZero(),
+        load5 = load5.finiteOrZero(),
+        load15 = load15.finiteOrZero(),
+        memoryPercent = memoryPercent.finiteOrZero(),
+        appHeapPercent = appHeapPercent.finiteOrZero(),
+        gpuPercent = gpuPercent.finiteOrZero(),
+        batteryTemperatureC = batteryTemperatureC.finiteOrZero(),
+        networkUtilizationPercent = networkUtilizationPercent.finiteOrZero(),
+        thermalHeadroom = thermalHeadroom.finiteOrZero(),
+        displayRefreshRateHz = displayRefreshRateHz.finiteOrZero(),
+        latitude = latitude.finiteOrZero(),
+        longitude = longitude.finiteOrZero(),
+        locationAccuracyM = locationAccuracyM.finiteOrZero(),
+        cpuCorePercent = cpuCorePercent.map { it.finiteOrZero() },
+        thermalZones = thermalZones.map { it.copy(tempC = it.tempC.finiteOrZero()) },
+    )
+
+
 /** Reads just the `type` of an inbound frame, without decoding the rest. */
 @Suppress("SwallowedException")
 fun frameTypeOf(raw: String): String? =

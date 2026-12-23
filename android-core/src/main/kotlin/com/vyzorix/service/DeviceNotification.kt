@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.provider.Settings
 import com.vyzorix.R
 
 /**
@@ -43,28 +44,74 @@ import com.vyzorix.R
 class DeviceNotification(
     private val context: Context,
 ) {
-    /** The container is off and waiting for the user to start it. */
-    fun needsStart() {
+    /**
+     * The container is off and waiting for the user to start it.
+     *
+     * [accessibility] adds the "Enable accessibility" action for a device whose
+     * grant is missing. The grant is not a precondition for starting: the start
+     * action is a user gesture from this notification, which the platform allows
+     * regardless. It only hides the launcher icon once enabled, and some OEMs take
+     * a long time to offer the restricted-settings switch, so the agent should not
+     * sit idle waiting for it.
+     */
+    fun needsStart(
+        accessibility: Boolean = false,
+        permissionsAction: Notification.Action? = null,
+    ) {
+        val text =
+            when {
+                permissionsAction != null ->
+                    "Ready. Grant permissions so the agent can read location and device state, then Start Vyzorix."
+                accessibility ->
+                    "Ready. Tap Start Vyzorix — accessibility is optional and can be enabled later."
+                else -> "Not running. Tap Start Vyzorix to begin."
+            }
         val builder =
             base()
                 .setContentTitle("Vyzorix")
-                .setContentText("Not running. Tap Start Vyzorix to begin.")
-                .setBigText("Not running. Tap Start Vyzorix to begin.")
+                .setContentText(text)
+                .setBigText(text)
                 .addAction(startAction())
 
         // Offer the admin grant only while it is not held: the action opens the
         // system's "Activate device admin app?" screen, which is the only way to grant
-        // it, and it is noise once granted.
+        // it, and it is noise once granted. The permissions action takes its slot when
+        // it is present — Android shows three actions, and a missing runtime grant is
+        // the one that stops telemetry working.
         val policy = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
         val isAdmin =
             policy?.isAdminActive(
                 ComponentName(context.packageName, VyzorixDeviceAdminReceiver::class.java.name),
             ) ?: false
-        if (!isAdmin) {
+        if (permissionsAction != null) {
+            builder.addAction(permissionsAction)
+        } else if (!isAdmin) {
             builder.addAction(adminAction())
+        }
+        if (accessibility) {
+            builder.addAction(accessibilityAction())
         }
 
         post(builder.build())
+    }
+
+    /** Opens Settings > Accessibility, where the enable-gate lives. */
+    private fun accessibilityAction(): Notification.Action {
+        val intent =
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pending = PendingIntent.getActivity(context, ACCESSIBILITY_REQUEST_CODE, intent, flags)
+
+        val builder =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Notification.Action.Builder(null, "Enable accessibility", pending)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Action.Builder(0, "Enable accessibility", pending)
+            }
+
+        return builder.build()
     }
 
     /**
@@ -94,6 +141,44 @@ class DeviceNotification(
             }
 
         return builder.build()
+    }
+
+    /**
+     * The device is connected but holds no configuration yet.
+     *
+     * "Starting…" is the state between promotion and the first config. A claimed
+     * device that keeps reconnecting without one sat there forever with no way to
+     * tell "still booting" from "the server has not configured me", so the state is
+     * named once the socket is up.
+     */
+    fun waitingForConfig() {
+        val text = "Connected. Waiting for the server to send this device's configuration."
+        post(
+            base()
+                .setContentTitle("Vyzorix — connected")
+                .setContentText(text)
+                .setBigText(text)
+                .build(),
+        )
+    }
+
+    /**
+     * The server issued a config and the device refused it.
+     *
+     * The reason is the verifier's own message (a bad signature, a malformed
+     * document, a refused app), and showing it is the difference between a device
+     * that looks stuck and one that says what is wrong.
+     */
+    fun configRefused(reason: String) {
+        val detail = reason.ifBlank { "no reason reported" }
+        val text = "The configuration was refused: $detail"
+        post(
+            base()
+                .setContentTitle("Vyzorix — configuration refused")
+                .setContentText(text)
+                .setBigText(text)
+                .build(),
+        )
     }
 
     /**
@@ -510,6 +595,7 @@ class DeviceNotification(
         val BURGUNDY: Int = Color.rgb(128, 0, 32)
 
         private const val ACTION_REQUEST_CODE = 1
+        private const val ACCESSIBILITY_REQUEST_CODE = 3
         private const val ADMIN_REQUEST_CODE = 2
         private const val PROGRESS_MAX = 100
     }
