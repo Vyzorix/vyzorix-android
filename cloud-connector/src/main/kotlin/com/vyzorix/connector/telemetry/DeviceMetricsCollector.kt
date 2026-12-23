@@ -644,10 +644,11 @@ class DeviceMetricsCollector(
         val headroom =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
+                    // getThermalHeadroom returns NaN on platforms that cannot
+                    // compute it. NaN is not JSON, so a non-finite reading is
+                    // reported as zero instead.
                     (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
                         ?.getThermalHeadroom(THERMAL_HEADROOM_SECONDS)
-                        // The platform answers NaN when it has no headroom model for
-                        // this device; a NaN cannot be serialised into the frame.
                         ?.takeIf { it.isFinite() }
                         ?.toDouble() ?: 0.0
                 } catch (_: Exception) {

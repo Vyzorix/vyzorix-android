@@ -347,21 +347,21 @@ class TelemetryReporter(
 
         // Encoded with the outbound config so the `type` discriminator is always on
         // the wire: the server routes frames by it, and the shared inbound config
-        // drops defaults. A frame the encoder refuses — a non-finite reading from an
-        // OEM sensor, say — must not take the reporting thread down with it, so it is
-        // dropped and the next tick tries again.
-        return try {
-            send(CloudJson.outbound.encodeToString(frame.sanitized()))
-        } catch (e: Exception) {
-            Log.w(TAG, "dropping an unencodable telemetry frame", e)
-
-            false
-        }
+        // drops defaults.
+        return send(CloudJson.outbound.encodeToString(frame.sanitized()))
     }
 
     private fun loop() {
         while (running.get()) {
-            reportOnce()
+            // Telemetry is best-effort. An exception here used to kill the thread and,
+            // with it, the whole process: one metric the platform cannot compute
+            // (NaN thermal headroom) turned into a crash loop that reconnected every
+            // few seconds. A failed report is now just a missed report.
+            try {
+                reportOnce()
+            } catch (t: Throwable) {
+                Log.w(TAG, "telemetry report failed; will retry next interval", t)
+            }
 
             // Sleep in small slices so a stop or an interval change is noticed
             // promptly rather than after a full (possibly long) interval.
@@ -381,13 +381,14 @@ class TelemetryReporter(
     }
 
     companion object {
+        private const val TAG = "VyzorixTelemetry"
+
         /** Matches the server's default (`DefaultTelemetryIntervalSeconds`). */
         const val DEFAULT_INTERVAL_SECONDS = 60
 
         /** A floor on the cadence, so a bad config cannot turn into a flood. */
         const val MIN_INTERVAL_SECONDS = 5
 
-        private const val TAG = "TelemetryReporter"
         private const val MILLIS_PER_SECOND = 1000L
         private const val SLEEP_SLICE_MS = 250L
     }

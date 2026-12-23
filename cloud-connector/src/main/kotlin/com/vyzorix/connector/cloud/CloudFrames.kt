@@ -276,17 +276,19 @@ data class TelemetryFrame(
     @SerialName("appDigests") val appDigests: Map<String, String> = emptyMap(),
 )
 
-/**
- * A reading that cannot go on the wire, treated as "no reading".
- *
- * `PowerManager.getThermalHeadroom` answers NaN when the platform has no headroom
- * model for the device, and kotlinx.serialization refuses non-finite values. Unguarded,
- * that threw while encoding, on the telemetry thread, which takes the whole process
- * down every reporting interval.
- */
+/** Coerces a non-finite float to zero: NaN and Infinity are not valid JSON. */
 fun Double.finiteOrZero(): Double = if (isFinite()) this else 0.0
 
-/** Every floating-point reading in the frame, made encodable. */
+/**
+ * The frame with every non-finite float replaced by zero.
+ *
+ * Some platforms return NaN from a metric they cannot compute — thermal headroom is
+ * the known one. kotlinx.serialization refuses to encode NaN, and the resulting
+ * exception on the telemetry thread killed the whole process, which then restarted,
+ * reported telemetry and died again. Sanitising here means one uncomputable metric
+ * cannot take the agent down.
+ */
+@Suppress("LongMethod")
 fun TelemetryFrame.sanitized(): TelemetryFrame =
     copy(
         thermalTemp = thermalTemp.finiteOrZero(),
@@ -307,6 +309,7 @@ fun TelemetryFrame.sanitized(): TelemetryFrame =
         cpuCorePercent = cpuCorePercent.map { it.finiteOrZero() },
         thermalZones = thermalZones.map { it.copy(tempC = it.tempC.finiteOrZero()) },
     )
+
 
 /** Reads just the `type` of an inbound frame, without decoding the rest. */
 @Suppress("SwallowedException")
