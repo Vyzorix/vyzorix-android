@@ -41,7 +41,7 @@ android-targetSdk = "28"
 # version_code against android-appVersionCode, and the release that publishes an APK
 # must carry the same number. Bump both together.
 android-appVersionCode = "32"
-android-appVersionName = "0.2.22"
+android-appVersionName = "0.2.21"
 
 # AndroidX
 androidx-annotation = "1.7.1"

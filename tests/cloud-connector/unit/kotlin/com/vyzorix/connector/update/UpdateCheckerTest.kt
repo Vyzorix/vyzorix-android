@@ -96,7 +96,7 @@ class UpdateCheckerTest {
         )
 
     @Test
-    fun `a build already offered is not re-downloaded on the next pass`() {
+    fun `a build already offered is re-offered from the staged apk, not re-downloaded`() {
         val payload = "apk-bytes-for-the-update".toByteArray()
         server.enqueue(updateAvailable(code = 2, payload))
         server.enqueue(MockResponse().setResponseCode(200).setBody(okio.Buffer().write(payload)))
@@ -116,8 +116,10 @@ class UpdateCheckerTest {
 
         checker.runOnce()
         assertEquals(
-            "an already-offered build must not be offered again (no re-download)",
-            1,
+            // The prompt is re-posted so an install survives a restart; the APK is the
+            // one already staged, which is why the server still sees a single fetch.
+            "an already-offered build is re-offered, never re-downloaded",
+            2,
             installer.installs,
         )
 
