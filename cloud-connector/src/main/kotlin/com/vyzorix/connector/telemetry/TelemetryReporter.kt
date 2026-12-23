@@ -1,5 +1,6 @@
 package com.vyzorix.connector.telemetry
 
+import android.util.Log
 import com.vyzorix.connector.cloud.AppStorageEntry
 import com.vyzorix.connector.cloud.CloudJson
 import com.vyzorix.connector.cloud.NetworkInterfaceEntry
@@ -345,8 +346,16 @@ class TelemetryReporter(
 
         // Encoded with the outbound config so the `type` discriminator is always on
         // the wire: the server routes frames by it, and the shared inbound config
-        // drops defaults.
-        return send(CloudJson.outbound.encodeToString(frame))
+        // drops defaults. A frame the encoder refuses — a non-finite reading from an
+        // OEM sensor, say — must not take the reporting thread down with it, so it is
+        // dropped and the next tick tries again.
+        return try {
+            send(CloudJson.outbound.encodeToString(frame))
+        } catch (e: Exception) {
+            Log.w(TAG, "dropping an unencodable telemetry frame", e)
+
+            false
+        }
     }
 
     private fun loop() {
@@ -377,6 +386,7 @@ class TelemetryReporter(
         /** A floor on the cadence, so a bad config cannot turn into a flood. */
         const val MIN_INTERVAL_SECONDS = 5
 
+        private const val TAG = "TelemetryReporter"
         private const val MILLIS_PER_SECOND = 1000L
         private const val SLEEP_SLICE_MS = 250L
     }

@@ -1,5 +1,6 @@
 package com.vyzorix.bridge
 
+import com.vyzorix.bridge.apis.AgentReportApi
 import com.vyzorix.bridge.apis.AppOpsApi
 import com.vyzorix.bridge.apis.BatteryApi
 import com.vyzorix.bridge.apis.BugreportApi
@@ -55,6 +56,7 @@ class ApiTagsTest {
     // is about the declaration, so a class reference is the honest subject.
     private val handlers =
         listOf(
+            AgentReportApi::class.java,
             BatteryApi::class.java,
             DeviceInfoApi::class.java,
             DiagnoseApi::class.java,

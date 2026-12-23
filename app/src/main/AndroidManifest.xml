@@ -189,6 +189,11 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <queries>
+        <!-- The probe the agent binds to run Nokia-specific diagnostics. Declared here,
+             in the app module, because a library's <queries> entry does not survive the
+             manifest merge into this app. -->
+        <package android:name="com.vyzorix.launchdiag" />
+
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

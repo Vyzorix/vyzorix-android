@@ -3,6 +3,7 @@ package com.vyzorix.bridge
 import com.vyzorix.bridge.apis.AccessibilityApi
 import com.vyzorix.bridge.apis.AdbShellApi
 import com.vyzorix.bridge.apis.AdbShellSetApi
+import com.vyzorix.bridge.apis.AgentReportApi
 import com.vyzorix.bridge.apis.AirplaneModeApi
 import com.vyzorix.bridge.apis.AppActivitiesApi
 import com.vyzorix.bridge.apis.AppLaunchApi
@@ -165,6 +166,7 @@ object ApiCatalogue {
             AppOpsApi.NAME to AppOpsApi,
             AppStorageApi.NAME to AppStorageApi,
             AppActivitiesApi.NAME to AppActivitiesApi,
+            AgentReportApi.NAME to AgentReportApi,
             AppLaunchApi.NAME to AppLaunchApi,
             LauncherAppsApi.NAME to LauncherAppsApi,
             LauncherInventoryApi.NAME to LauncherInventoryApi,

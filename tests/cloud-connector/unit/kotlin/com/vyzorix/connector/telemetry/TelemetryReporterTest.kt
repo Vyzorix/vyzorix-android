@@ -256,4 +256,26 @@ class TelemetryReporterTest {
             (frame["cpuAvailable"] as JsonPrimitive).content.toBoolean(),
         )
     }
+
+    /**
+     * A non-finite reading must not take the reporting thread down with it.
+     *
+     * `PowerManager.getThermalHeadroom` answers NaN on a device with no headroom
+     * model (the Nokia C22 does), and the encoder refuses special floating-point
+     * values — which used to throw on the telemetry thread and kill the process.
+     */
+    @Test
+    fun `a non-finite reading is dropped instead of thrown`() {
+        val out = CapturingSend()
+        val nanSource =
+            TelemetryReporter.TelemetrySource {
+                TelemetryReporter.Sample(uptimeSeconds = 1, thermalHeadroom = Double.NaN)
+            }
+
+        val sent =
+            TelemetryReporter(source = nanSource, send = out::send, deviceId = "dev-1").reportOnce()
+
+        assertFalse(sent)
+        assertTrue("nothing may reach the wire", out.frames.isEmpty())
+    }
 }
