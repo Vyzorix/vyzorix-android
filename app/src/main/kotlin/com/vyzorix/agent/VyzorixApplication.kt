@@ -10,6 +10,7 @@ import com.vyzorix.agent.firebase.VyzorixFirebase
 import com.vyzorix.agent.net.ConnectivityProbe
 import com.vyzorix.bridge.apis.AgentDiagnostics
 import com.vyzorix.connector.CloudConnectionFactory
+import com.vyzorix.connector.cloud.TlsPins
 import com.vyzorix.connector.command.PresetHooks
 import com.vyzorix.container.ContainerConfig
 import com.vyzorix.container.runtime.AdbShellProvisioner
@@ -169,6 +170,9 @@ class VyzorixApplication : Application() {
                     // per kind here, and skip a healthy copy that already matches.
                     assetInstall =
                         CloudConnectionFactory.AssetInstallSeam(assetInstaller, assetInstaller),
+                    // Empty in a build with no pins; the signing key still
+                    // authenticates commands, this protects the transport.
+                    tlsPins = TlsPins.parse(BuildConfig.TLS_PINS),
                 )
             } catch (t: Throwable) {
                 // A *malformed* anchor lands here, not the empty-anchor case (that

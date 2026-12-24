@@ -15,7 +15,15 @@ import kotlinx.serialization.json.jsonObject
  * updated as each step runs, so `SHELL_STATUS` can report progress meanwhile.
  */
 object ShellCommands {
-    /** `SHELL_ENABLE` — args: `{"code":"123456","host":"ip:port"}` (host optional). */
+    /**
+     * `SHELL_ENABLE` — args: `{"code":"123456"}`.
+     *
+     * There is no `host` argument. The device pairs only with its own adbd, discovered
+     * over mDNS; accepting a host here let a signed command point the pairing at a
+     * different adb server, which is a privilege-escalation path for anyone who holds
+     * the server key (and the pairing code, which the console sees). A `host` field in
+     * an old frame is ignored rather than honoured.
+     */
     class Enable(
         private val context: Context,
     ) : CommandExecutor {
@@ -23,9 +31,8 @@ object ShellCommands {
             val obj =
                 runCatching { CloudJson.json.parseToJsonElement(args).jsonObject }.getOrNull()
             val code = (obj?.get("code") as? JsonPrimitive)?.content.orEmpty()
-            val host = (obj?.get("host") as? JsonPrimitive)?.content.orEmpty()
 
-            val status = AdbShellProvisioner.enableBlocking(context, code, host)
+            val status = AdbShellProvisioner.enableBlocking(context, code)
             if (status.state == AdbShellProvisioner.State.READY) {
                 return CommandOutcome.ok(
                     "shell ready (${status.done.joinToString(" → ")}); serial=${status.serial}",

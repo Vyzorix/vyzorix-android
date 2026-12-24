@@ -54,9 +54,10 @@ class AssetInstallCommand(
         val url = text("url")
         val sha256 = text("sha256")
         if (listOf(kind, name, url, sha256).any { it.isEmpty() }) return null
-        // The device downloads this URL itself, so a scheme it cannot fetch is a
-        // refusal here rather than a failure halfway through a download.
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return null
+        // https only. A cleartext URL is refused here rather than left to the network
+        // security config: the digest is verified, but cleartext still exposes the
+        // download, and a downgrade should not be one line away.
+        if (!url.startsWith("https://")) return null
 
         val size =
             obj["sizeBytes"]

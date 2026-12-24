@@ -23,16 +23,20 @@ class CommandDispatcherTest {
     private val serverKey: KeyPair = generateKey()
     private val deviceId = "dev-1"
 
+    /** The clock every test pins, so a fixed frame timestamp stays fresh. */
+    private val now = 1_767_225_600_000L
+
     private fun dispatcher(
         executors: Map<String, CommandExecutor> = emptyMap(),
-    ): CommandDispatcher = CommandDispatcher(deviceId, serverKey.public, executors)
+        clock: () -> Long = { now },
+    ): CommandDispatcher = CommandDispatcher(deviceId, serverKey.public, executors, clock)
 
     /** Signs a command frame the way the server does, returning the raw JSON. */
     private fun signedFrame(
         dispatchId: String,
         command: String,
         args: String,
-        timestampMs: Long = 1_767_225_600_000,
+        timestampMs: Long = now,
         nonce: String = "n-1",
         signingKey: KeyPair = serverKey,
     ): String {
@@ -237,6 +241,95 @@ class CommandDispatcherTest {
         signer.update(canonical.toByteArray())
 
         return Base64.getEncoder().encodeToString(signer.sign())
+    }
+
+    /**
+     * A replay is the *identical* frame, so its nonce repeats. The device used to
+     * verify it and run it again every time; now the second copy is dropped.
+     */
+    @Test
+    fun `a replayed frame is dropped`() {
+        var runs = 0
+        val executors =
+            mapOf(
+                "SHELL_EXEC" to
+                    CommandExecutor {
+                        runs++
+                        CommandOutcome.ok("x")
+                    },
+            )
+        val dispatcher = dispatcher(executors)
+        val frame = signedFrame("d1", "SHELL_EXEC", "{}")
+
+        assertTrue(dispatcher.handle(frame) is CommandDispatcher.Handled.Result)
+        assertTrue(dispatcher.handle(frame) is CommandDispatcher.Handled.Dropped)
+        assertEquals(1, runs)
+    }
+
+    /** A frame signed an hour ago is outside the skew window and never runs. */
+    @Test
+    fun `a stale frame is dropped`() {
+        var ran = false
+        val executors =
+            mapOf(
+                "SHELL_EXEC" to
+                    CommandExecutor {
+                        ran = true
+                        CommandOutcome.ok("x")
+                    },
+            )
+
+        val frame =
+            signedFrame(
+                "d1",
+                "SHELL_EXEC",
+                "{}",
+                timestampMs = now - 60 * 60 * 1000L,
+            )
+
+        val handled = dispatcher(executors).handle(frame)
+
+        assertTrue(handled is CommandDispatcher.Handled.Dropped)
+        assertEquals(false, ran)
+    }
+
+    /**
+     * The dedupe key is the nonce, not the dispatch id, because the server retries a
+     * command it has not seen a result for. A retry is a fresh frame — new nonce, new
+     * signature, same dispatch id — and must still run, or a lost result would wedge
+     * the command on the server forever.
+     */
+    @Test
+    fun `a retry with the same dispatch id but a fresh nonce still runs`() {
+        var runs = 0
+        val executors =
+            mapOf(
+                "SHELL_EXEC" to
+                    CommandExecutor {
+                        runs++
+                        CommandOutcome.ok("x")
+                    },
+            )
+        val dispatcher = dispatcher(executors)
+
+        assertTrue(
+            dispatcher.handle(signedFrame("d1", "SHELL_EXEC", "{}", nonce = "n-1")) is
+                CommandDispatcher.Handled.Result,
+        )
+        assertTrue(
+            dispatcher.handle(signedFrame("d1", "SHELL_EXEC", "{}", nonce = "n-2")) is
+                CommandDispatcher.Handled.Result,
+        )
+        assertEquals(2, runs)
+    }
+
+    /** Without a nonce there is nothing to dedupe on, so the frame is refused. */
+    @Test
+    fun `a command without a nonce is dropped`() {
+        val handled =
+            dispatcher().handle(signedFrame("d1", "SHELL_EXEC", "{}", nonce = ""))
+
+        assertTrue(handled is CommandDispatcher.Handled.Dropped)
     }
 
     private fun generateKey(): KeyPair =

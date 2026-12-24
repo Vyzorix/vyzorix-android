@@ -39,6 +39,32 @@ fun cloudBaseUrl(): String =
         ?: ""
 
 /**
+ * SPKI SHA-256 pins for the cloud host, comma separated.
+ *
+ * Empty disables pinning. A wrong pin is an outage the server cannot fix remotely,
+ * so enabling it is a release step with the old and new pins overlapping through a
+ * rotation; see doc/TLS_PINNING.md. `VYZORIX_TLS_PINS` lets CI supply it.
+ */
+fun tlsPins(): String =
+    (findProperty("tlsPins") as String?)
+        ?: System.getenv("VYZORIX_TLS_PINS")
+        ?: ""
+
+/**
+ * Whether the exported launcher may rewrite the cloud URL from an intent extra.
+ *
+ * Off by default: the launcher alias is exported, so any app could otherwise point
+ * the agent at a server of its choosing and receive its telemetry. A development
+ * build turns it on explicitly.
+ */
+fun allowCloudUrlOverride(): Boolean =
+    (
+        (findProperty("allowCloudUrlOverride") as String?)
+            ?: System.getenv("VYZORIX_ALLOW_CLOUD_URL_OVERRIDE")
+            ?: "false"
+    ).toBoolean()
+
+/**
  * The app's version, from the catalog. A Gradle property overrides it so a release
  * build can stamp a version without editing the catalog, which is what the release
  * tooling needs.
@@ -356,6 +382,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudBaseUrl()}\"")
+        // SPKI pins for the cloud host; empty leaves the transport unpinned.
+        buildConfigField("String", "TLS_PINS", "\"${tlsPins()}\"")
+        // Off unless a development build opts in; the launcher alias is exported.
+        buildConfigField("boolean", "ALLOW_CLOUD_URL_OVERRIDE", "${allowCloudUrlOverride()}")
         buildConfigField("String", "SERVER_PUBLIC_KEY", "\"${serverPublicKey()}\"")
         // Registered in the Firebase project's App Check debug tokens. Empty in a
         // build that has none, which falls back to the SDK's logcat-printed token.

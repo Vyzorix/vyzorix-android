@@ -39,11 +39,16 @@ class LaunchActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         // A stopgap host can be selected without rebuilding: the launcher accepts
-        // `--es cloud_url <url>` and persists it for CloudRuntimeConfig. The server
-        // stays authenticated by the pinned key, so this cannot change trust.
-        intent?.getStringExtra(EXTRA_CLOUD_URL)?.let { override ->
-            if (!CloudRuntimeConfig.setBaseUrl(this, override)) {
-                Log.w(TAG, "ignored an invalid cloud_url override")
+        // `--es cloud_url <url>` and persists it for CloudRuntimeConfig. It is gated
+        // because the launcher alias is exported: ungated, any app could point the
+        // agent at a server of its choosing and receive its telemetry. The pinned
+        // signing key still stops that server issuing commands, but it does not keep
+        // the device's data private, so the override is off unless a build opts in.
+        if (BuildConfig.ALLOW_CLOUD_URL_OVERRIDE) {
+            intent?.getStringExtra(EXTRA_CLOUD_URL)?.let { override ->
+                if (!CloudRuntimeConfig.setBaseUrl(this, override)) {
+                    Log.w(TAG, "ignored an invalid cloud_url override")
+                }
             }
         }
 

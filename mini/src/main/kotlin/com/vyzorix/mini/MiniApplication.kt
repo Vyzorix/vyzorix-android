@@ -6,6 +6,7 @@ import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
 import com.vyzorix.connector.CloudConnectionFactory
+import com.vyzorix.connector.cloud.TlsPins
 import com.vyzorix.service.CloudLinkProvider
 import java.util.concurrent.TimeUnit
 
@@ -56,6 +57,9 @@ class MiniApplication : Application() {
                     apkInstaller = AndroidApkInstaller(this),
                     tierHint = 0,
                     assetInstall = null,
+                    // Empty in a build with no pins; the signing key still
+                    // authenticates commands, this protects the transport.
+                    tlsPins = TlsPins.parse(BuildConfig.TLS_PINS),
                 )
             } catch (t: Throwable) {
                 Log.e(TAG, "could not build the cloud connection", t)

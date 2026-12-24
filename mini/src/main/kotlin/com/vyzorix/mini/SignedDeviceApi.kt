@@ -2,7 +2,9 @@ package com.vyzorix.mini
 
 import android.content.Context
 import android.util.Log
+import com.vyzorix.mini.BuildConfig
 import com.vyzorix.connector.cloud.DeviceRequestSigner
+import com.vyzorix.connector.cloud.TlsPins
 import com.vyzorix.connector.identity.KeystoreDeviceIdentity
 import java.io.File
 import java.io.IOException
@@ -48,7 +50,16 @@ class SignedDeviceApi(
 ) {
     private val baseUrl = CloudRuntimeConfig.baseUrl(context)
 
-    private val http by lazy { OkHttpClient.Builder().build() }
+    private val http by lazy {
+        OkHttpClient
+            .Builder()
+            .apply {
+                // Same pins as the connector's WebSocket client; empty means unpinned.
+                TlsPins
+                    .pinner(TlsPins.hostOf(baseUrl), TlsPins.parse(BuildConfig.TLS_PINS))
+                    ?.let { certificatePinner(it) }
+            }.build()
+    }
 
     private val deviceId by lazy { AppIdentity.uuid(context) }
 

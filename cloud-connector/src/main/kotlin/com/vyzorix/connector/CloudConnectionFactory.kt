@@ -95,6 +95,11 @@ object CloudConnectionFactory {
          * dropping it.
          */
         assetInstall: AssetInstallSeam? = null,
+        /**
+         * SPKI SHA-256 pins for the cloud host. Empty leaves the transport unpinned
+         * (the signing key still authenticates commands); see [TlsPins].
+         */
+        tlsPins: List<String> = emptyList(),
     ): CloudConnection? {
         if (baseUrl.isEmpty() || serverPublicKeyPem.isEmpty()) return null
 
@@ -113,7 +118,7 @@ object CloudConnectionFactory {
         // One client for both HTTP and the WebSocket, with the WebSocket heartbeat
         // enabled: OkHttp's ping fails a silently dead link so the reconnect loop
         // runs, rather than the device writing into a black hole after a NAT rebind.
-        val http = DeviceWsClient.buildHttpClient()
+        val http = DeviceWsClient.buildHttpClient(tlsPins = tlsPins, baseUrl = baseUrl)
 
         val enrollmentClient =
             EnrollmentClient(

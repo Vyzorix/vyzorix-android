@@ -148,8 +148,19 @@ class BridgeService : Service() {
         return issued
     }
 
+    /**
+     * The caller's package, preferring one the policy names.
+     *
+     * `getNameForUid` returns the first package of a shared uid, which need not be the
+     * one that called. Packages in one uid share a signature — that is what a shared
+     * uid means — so the trust boundary is unchanged, but resolving to the permitted
+     * name keeps the check about the package the policy was written for.
+     */
     private fun callerPackage(uid: Int): String? =
-        runCatching { packageManager.getNameForUid(uid) }.getOrNull()
+        runCatching {
+            val packages = packageManager.getPackagesForUid(uid).orEmpty()
+            packages.firstOrNull { it in BridgePolicy.CALLERS } ?: packages.firstOrNull()
+        }.getOrNull()
 
     /**
      * The arguments of one call, as strings.

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import com.vyzorix.bridge.ApiCall
 import com.vyzorix.bridge.ApiHandler
@@ -294,6 +295,30 @@ object PackageInstallApi : ApiHandler {
                 return ApiOutcome.fail(
                     BridgeErrorKind.INVALID_ARGS,
                     "sha256 mismatch: expected $expected, archive is $actual",
+                )
+            }
+        }
+
+        // A self-update must carry the same signing certificate as the running app.
+        // The platform enforces this too, but a refusal here is explicit rather than a
+        // generic installer failure, and it applies even when the caller supplied no
+        // expectation at all.
+        if (archive.packageName == call.context.packageName) {
+            @Suppress("DEPRECATION")
+            val flags =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                } else {
+                    PackageManager.GET_SIGNATURES
+                }
+            val installed =
+                runCatching {
+                    call.context.packageManager.getPackageInfo(archive.packageName, flags)
+                }.getOrNull()
+            if (installed != null && signerDigests(installed) != signerDigests(archive)) {
+                return ApiOutcome.fail(
+                    BridgeErrorKind.INVALID_ARGS,
+                    "self-update signer does not match the installed app",
                 )
             }
         }

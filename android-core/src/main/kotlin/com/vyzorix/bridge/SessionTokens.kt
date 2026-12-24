@@ -9,8 +9,8 @@ import java.util.concurrent.atomic.AtomicReference
  * A capability granted to one spawned session.
  *
  * [apiAllowlist] is the scope: a token issued for a shell that may read the
- * battery cannot also read logcat. Empty means every API, which is what an
- * user-initiated terminal gets.
+ * battery cannot also read logcat. An empty allowlist permits **nothing** — see
+ * [SessionToken.permits]; the opposite reading was a fail-open bug once.
  */
 class SessionToken internal constructor(
     val token: String,

@@ -16,7 +16,9 @@ import com.vyzorix.container.runtime.AdbShellProvisioner
  *  * `enabled` — `true` or `false`.
  *  * `code` — the 6-digit pairing code from the Settings dialog. Required the first
  *    time; a re-enable reuses the pairing key already in the container.
- *  * `host` — optional `ip` or `ip:port`, when mDNS cannot find the service.
+ * There is no `host` argument: the device pairs only with its own adbd, discovered
+ * over mDNS. A caller-supplied host was a way to redirect the pairing, so it is not
+ * accepted.
  *
  * The pairing **port** is discovered over mDNS, so the user only types the code.
  * The call returns immediately and `adb_shell` reports the step, exactly like the
@@ -37,7 +39,6 @@ object AdbShellSetApi : ApiHandler {
 
     const val ARG_ENABLED = "enabled"
     const val ARG_CODE = "code"
-    const val ARG_HOST = "host"
 
     override fun handle(call: ApiCall): ApiOutcome {
         val enabled =
@@ -67,7 +68,6 @@ object AdbShellSetApi : ApiHandler {
         AdbShellProvisioner.startEnable(
             context = call.context,
             code = call.args[ARG_CODE].orEmpty().trim(),
-            host = call.args[ARG_HOST].orEmpty().trim(),
         )
 
         return ApiOutcome.ok(

@@ -31,6 +31,15 @@ fun releaseKeystoreFile(): File? =
         ?.let { rootProject.file(it) }
         ?.takeIf { it.isFile }
 
+/**
+ * SPKI SHA-256 pins for the cloud host, comma separated. Empty disables pinning;
+ * see doc/TLS_PINNING.md for the rotation procedure.
+ */
+fun tlsPins(): String =
+    (findProperty("tlsPins") as String?)
+        ?: System.getenv("VYZORIX_TLS_PINS")
+        ?: ""
+
 fun miniVersionCode(): Int = (findProperty("miniVersionCode") as String?)?.toInt() ?: 1
 
 fun miniVersionName(): String = (findProperty("miniVersionName") as String?) ?: "0.0.1-mini"
@@ -57,6 +66,8 @@ android {
         buildConfigField("int", "VERSION_CODE", "${miniVersionCode()}")
         buildConfigField("String", "VERSION_NAME", "\"${miniVersionName()}\"")
         buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudBaseUrl()}\"")
+        // SPKI pins for the cloud host; empty leaves the transport unpinned.
+        buildConfigField("String", "TLS_PINS", "\"${tlsPins()}\"")
         buildConfigField("String", "SERVER_PUBLIC_KEY", "\"${serverPublicKey()}\"")
         buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"${appCheckDebugToken()}\"")
     }

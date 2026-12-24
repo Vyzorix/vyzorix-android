@@ -103,13 +103,12 @@ object AdbShellProvisioner {
     fun startEnable(
         context: Context,
         code: String,
-        host: String = "",
     ): Status {
         synchronized(lock) {
             running?.let { if (it.isAlive) return status(context) }
             val thread =
                 Thread(
-                    { runEnable(context.applicationContext, code, host) },
+                    { runEnable(context.applicationContext, code) },
                     "vyzorix-adb-shell",
                 ).apply { isDaemon = true }
             running = thread
@@ -123,7 +122,6 @@ object AdbShellProvisioner {
     fun enableBlocking(
         context: Context,
         code: String,
-        host: String = "",
     ): Status {
         synchronized(lock) {
             running?.let { thread ->
@@ -134,7 +132,7 @@ object AdbShellProvisioner {
             }
         }
 
-        return runEnable(context.applicationContext, code, host)
+        return runEnable(context.applicationContext, code)
     }
 
     /** Switches the shell off. The pairing key is kept, so a re-enable needs no code. */
@@ -194,7 +192,6 @@ object AdbShellProvisioner {
     private fun runEnable(
         context: Context,
         code: String,
-        hostHint: String,
     ): Status {
         val done = mutableListOf<String>()
         var step = STEP_ADB
@@ -230,7 +227,7 @@ object AdbShellProvisioner {
             step = STEP_DISCOVER
             progress()
 
-            val discovered = discover(context, hostHint)
+            val discovered = discover(context)
             done += STEP_DISCOVER
             step = STEP_PAIR
             progress()
@@ -286,16 +283,20 @@ object AdbShellProvisioner {
         val host: String,
     )
 
-    private fun discover(
-        context: Context,
-        hostHint: String,
-    ): Discovered {
+    /**
+     * Finds the device's own pairing and connect services over mDNS.
+     *
+     * There is deliberately no caller-supplied host. The only peer this may ever pair
+     * with is the device's own adbd, and an override is exactly how a signed command
+     * could have pointed the pairing at someone else's adb server. The mDNS record is
+     * the device's own advertisement, so it cannot be redirected by the caller.
+     */
+    private fun discover(context: Context): Discovered {
         val services = run(context, mdnsArgv(), MDNS_TIMEOUT_MS).output
         val pairing = hostPort(services, "_adb-tls-pairing._tcp")
         val connect = hostPort(services, "_adb-tls-connect._tcp")
         val host =
             when {
-                hostHint.isNotEmpty() -> hostHint
                 pairing != null -> pairing.substringBefore(":")
                 connect != null -> connect.substringBefore(":")
                 else -> ""

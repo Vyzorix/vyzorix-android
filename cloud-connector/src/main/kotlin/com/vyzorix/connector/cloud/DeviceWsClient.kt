@@ -265,10 +265,19 @@ class DeviceWsClient(
          * an application-level ping there; `pingInterval` only applies to WebSocket
          * connections, which is exactly the scope the heartbeat needs.
          */
-        fun buildHttpClient(heartbeat: Heartbeat = Heartbeat()): OkHttpClient =
+        fun buildHttpClient(
+            heartbeat: Heartbeat = Heartbeat(),
+            /** SPKI pins for the endpoint. Empty disables pinning; see [TlsPins]. */
+            tlsPins: List<String> = emptyList(),
+            /** The cloud base URL, whose host the pins apply to. */
+            baseUrl: String = "",
+        ): OkHttpClient =
             OkHttpClient
                 .Builder()
                 .pingInterval(java.time.Duration.ofSeconds(heartbeat.intervalSeconds))
+                .apply {
+                    TlsPins.pinner(TlsPins.hostOf(baseUrl), tlsPins)?.let { certificatePinner(it) }
+                }
                 .build()
     }
 }

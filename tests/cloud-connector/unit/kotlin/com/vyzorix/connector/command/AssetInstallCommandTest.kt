@@ -54,6 +54,15 @@ class AssetInstallCommandTest {
     }
 
     @Test
+    fun `refuses a cleartext url`() {
+        assertNull(
+            executor().parse(
+                """{"kind":"cli","name":"n","url":"http://example/x","sha256":"s"}""",
+            ),
+        )
+    }
+
+    @Test
     fun `reports accepted and hands the request to the app`() {
         var seen: AssetInstallRequest? = null
         val args = """{"kind":"cli","name":"c.tgz","url":"https://example/c","sha256":"def"}"""

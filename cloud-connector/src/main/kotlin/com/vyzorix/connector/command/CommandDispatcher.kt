@@ -36,7 +36,47 @@ class CommandDispatcher(
     private val deviceId: String,
     private val pinnedServerKeys: PinnedServerKeys,
     private val executors: Map<String, CommandExecutor>,
+    /**
+     * Wall clock, injected so a test can pin it. The freshness check compares the
+     * frame's `timestamp` against this.
+     */
+    private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * How far a frame's timestamp may be from now.
+     *
+     * A signed frame is valid forever unless the receiver bounds it, so a frame
+     * captured from a log or a dead connection could otherwise be replayed later.
+     * Generous, because a device clock can be minutes off; the nonce cache is the
+     * primary control and this is the backstop that survives its eviction.
+     */
+    private val maxSkewMs: Long = DEFAULT_MAX_SKEW_MS,
+    /** Size of the nonce cache. Old entries evict; freshness covers the gap. */
+    replayWindow: Int = DEFAULT_REPLAY_WINDOW,
 ) {
+    /**
+     * Nonces seen recently, oldest evicted first.
+     *
+     * A replay is the *identical* frame, so its nonce repeats. A server retry is a
+     * fresh frame — new nonce, new signature, same `dispatchId` — and must still run,
+     * which is why the dedupe key is the nonce and not the dispatch id.
+     */
+    private val seenNonces = BoundedSet(replayWindow)
+
+    /** Insertion-ordered, bounded, and synchronized: frames can arrive on two paths. */
+    private class BoundedSet(
+        private val max: Int,
+    ) {
+        private val entries =
+            object : LinkedHashMap<String, Boolean>(max.coerceAtLeast(1), 0.75f, false) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) =
+                    size > max
+            }
+
+        /** True when [value] was not already present. */
+        @Synchronized
+        fun add(value: String): Boolean = entries.put(value, true) == null
+    }
+
     /**
      * Convenience for a single key, so a test or a single-key build need not build a
      * keyring. The verification path is the same either way.
@@ -45,6 +85,9 @@ class CommandDispatcher(
         deviceId: String,
         serverPublicKey: PublicKey,
         executors: Map<String, CommandExecutor>,
+        clock: () -> Long = System::currentTimeMillis,
+        maxSkewMs: Long = DEFAULT_MAX_SKEW_MS,
+        replayWindow: Int = DEFAULT_REPLAY_WINDOW,
     ) : this(
         deviceId,
         PinnedServerKeys.parse(
@@ -53,6 +96,9 @@ class CommandDispatcher(
             },
         ),
         executors,
+        clock,
+        maxSkewMs,
+        replayWindow,
     )
 
     /** What handling a frame produced, for the caller to send back over the socket. */
@@ -124,6 +170,15 @@ class CommandDispatcher(
             return Handled.Dropped("config frame signature invalid")
         }
 
+        if (!isFresh(frame.timestamp)) {
+            return Handled.Dropped("config frame is stale")
+        }
+        // A config is idempotent, so a replay only wastes work; the check is here for
+        // consistency and to keep the same cache authoritative for both frame types.
+        if (frame.nonce.isNotEmpty() && !seenNonces.add(frame.nonce)) {
+            return Handled.Dropped("config frame replayed")
+        }
+
         val argsRaw =
             RawJson.field(raw, "args") ?: return Handled.Dropped("config frame has no args")
 
@@ -148,6 +203,19 @@ class CommandDispatcher(
     ): Handled {
         if (!verifySignature(frame, raw)) {
             return Handled.Dropped("command frame signature invalid")
+        }
+
+        // Verified, so the fields are the server's: freshness and replay may now be
+        // judged on them. Doing this before verification would let an unauthenticated
+        // frame poison the nonce cache.
+        if (!isFresh(frame.timestamp)) {
+            return Handled.Dropped("command frame is stale")
+        }
+        if (frame.nonce.isEmpty()) {
+            return Handled.Dropped("command frame has no nonce")
+        }
+        if (!seenNonces.add(frame.nonce)) {
+            return Handled.Dropped("command frame replayed")
         }
 
         if (frame.dispatchId.isEmpty()) {
@@ -182,6 +250,15 @@ class CommandDispatcher(
                 output = outcome.output,
             ),
         )
+    }
+
+    /** True when [timestampMs] is within [maxSkewMs] of now. Zero means "absent". */
+    private fun isFresh(timestampMs: Long): Boolean {
+        if (timestampMs <= 0) return false
+
+        val delta = clock() - timestampMs
+
+        return delta in -maxSkewMs..maxSkewMs
     }
 
     /**
@@ -268,4 +345,19 @@ class CommandDispatcher(
         val signature: String,
         val timestamp: Long,
     )
+
+    companion object {
+        /**
+         * How far a frame's timestamp may be from the device clock.
+         *
+         * Fifteen minutes, not seconds: a device that has just booted or has no NTP
+         * can be minutes out, and refusing a genuine command is its own outage. The
+         * nonce cache is the primary replay control; this bounds the window in which
+         * an evicted nonce could still be replayed.
+         */
+        const val DEFAULT_MAX_SKEW_MS = 15 * 60 * 1000L
+
+        /** Nonces remembered for replay detection, oldest evicted first. */
+        const val DEFAULT_REPLAY_WINDOW = 4096
+    }
 }
