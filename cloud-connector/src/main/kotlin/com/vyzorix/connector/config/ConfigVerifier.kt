@@ -73,6 +73,11 @@ data class DeviceConfig(
     val apps: List<AppConfig>,
     /** The verified document text, stored verbatim so a re-check sees the same bytes. */
     val document: String,
+    /**
+     * Transport pins the server serves in its signed config. Authentic even over a
+     * MITM'd transport, because the signature — not TLS — is what verifies them.
+     */
+    val tlsPins: List<String> = emptyList(),
 )
 
 /**
@@ -203,6 +208,11 @@ class ConfigVerifier(
             usbEnabled = value("device.features.usb") == "true",
             appsEnabled = value("device.features.apps") == "true",
             version = value("version")?.toIntOrNull() ?: 0,
+            tlsPins =
+                root
+                    .find("device.cloud.tls_pin")
+                    .mapNotNull { it.tokens.getOrNull(1)?.trim() }
+                    .filter { it.isNotEmpty() },
             apps = apps,
             document = document,
         )

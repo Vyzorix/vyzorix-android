@@ -1,5 +1,7 @@
 package com.vyzorix.connector
 
+import com.vyzorix.connector.cloud.TlsPins
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -954,6 +956,11 @@ class CloudConnection(
     ) {
         try {
             val config = configStore.apply(document)
+            // The signed document is the one place a pin can be learned safely; it
+            // applies on the next connection, which is where the client is rebuilt.
+            if (TlsPins.setRuntime(context, config.tlsPins)) {
+                Log.i(TAG, "transport pins updated from config (${config.tlsPins.size})")
+            }
             notification.running(config.name, networkUp = connectivityUp())
             // Tell the server the base config landed. Only app deploys reported this
             // before, so a device with no apps looked unconfigured from the server

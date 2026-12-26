@@ -1,5 +1,7 @@
 package com.vyzorix.connector
 
+import com.vyzorix.connector.cloud.TlsPins
+
 import android.content.Context
 import android.os.Build
 import com.vyzorix.bridge.apis.AdbShellTier
@@ -118,7 +120,11 @@ object CloudConnectionFactory {
         // One client for both HTTP and the WebSocket, with the WebSocket heartbeat
         // enabled: OkHttp's ping fails a silently dead link so the reconnect loop
         // runs, rather than the device writing into a black hole after a NAT rebind.
-        val http = DeviceWsClient.buildHttpClient(tlsPins = tlsPins, baseUrl = baseUrl)
+        val http =
+            DeviceWsClient.buildHttpClient(
+                tlsPins = TlsPins.effective(context, tlsPins),
+                baseUrl = baseUrl,
+            )
 
         val enrollmentClient =
             EnrollmentClient(

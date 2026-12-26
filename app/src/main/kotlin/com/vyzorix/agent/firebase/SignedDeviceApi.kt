@@ -57,7 +57,10 @@ class SignedDeviceApi(
             .apply {
                 // Same pins as the connector's WebSocket client; empty means unpinned.
                 TlsPins
-                    .pinner(TlsPins.hostOf(baseUrl), TlsPins.parse(BuildConfig.TLS_PINS))
+                    .pinner(
+                        TlsPins.hostOf(baseUrl),
+                        TlsPins.effective(context, TlsPins.parse(BuildConfig.TLS_PINS)),
+                    )
                     ?.let { certificatePinner(it) }
             }.build()
     }

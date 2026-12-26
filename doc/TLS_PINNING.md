@@ -41,7 +41,35 @@ openssl s_client -connect api.example.net:443 -servername api.example.net </dev/
 Run it against the live endpoint from the network the devices use, not from a
 developer machine behind a proxy.
 
-## Setting it
+## Pins the server serves (no APK needed)
+
+The build-time list is the bootstrap. For rotation without a release, the server
+also serves its pins inside the **signed** config document, under `device.cloud`:
+
+```
+vv cloud
+vvv stream /v1/device/<id>/stream
+vvv hb 60s
+vvv backoff 1s>30s
+vvv tls_pin sha256/<base64>
+```
+
+That is safe to deliver over the channel it protects: the document is signed by the
+server key the device already pins, so a MITM can read it but cannot change it. A
+pin fetched *without* a signature would authenticate nothing.
+
+Server side, set:
+
+```bash
+VYZORIX_TLS_PINS="sha256/AAAA...,sha256/BBBB..."
+```
+
+The agent persists what it verifies (`vyzorix.tls` preferences) and uses
+build-time + server pins together on the next connection. A config that carries no
+`tls_pin` leaves the runtime pins untouched, so an older server cannot silently
+downgrade the device.
+
+## Setting it at build time
 
 The value is a comma-separated list, applied to the host of `CLOUD_BASE_URL`:
 

@@ -74,6 +74,19 @@ class ConfigVerifierTest {
     }
 
     @Test
+    fun `reads the transport pins the server serves`() {
+        val body =
+            validBody().replace(
+                "vvv hb 60s",
+                "vvv hb 60s\nvvv tls_pin sha256/AAAA\nvvv tls_pin sha256/BBBB",
+            )
+
+        val config = verifier().verify(sign(body))
+
+        assertEquals(listOf("sha256/AAAA", "sha256/BBBB"), config.tlsPins)
+    }
+
+    @Test
     fun `a tampered field fails verification`() {
         val signed = sign(validBody())
         // Change the tier after signing: the signature covers it.

@@ -1,5 +1,6 @@
 package com.vyzorix.connector.cloud
 
+import android.content.Context
 import java.net.URI
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
@@ -55,4 +56,47 @@ object TlsPins {
 
         return "sha256/" + Base64.getEncoder().encodeToString(digest)
     }
+
+    // --- runtime pins, delivered inside the signed config ---------------------------
+
+    private const val PREFS = "vyzorix.tls"
+    private const val KEY_RUNTIME_PINS = "runtime_pins"
+
+    /**
+     * Pins learned from a verified config.
+     *
+     * The server signs the document, so these are authentic even though they arrive
+     * over the transport they are meant to protect. They let a rotation reach the
+     * fleet without a new APK; they take effect on the next connection, because the
+     * OkHttp client is built once per connection.
+     */
+    fun runtime(context: Context): List<String> =
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_RUNTIME_PINS, null)
+            ?.let(::parse)
+            .orEmpty()
+
+    /** Persists the pins from a verified config. True when the set changed. */
+    fun setRuntime(
+        context: Context,
+        pins: List<String>,
+    ): Boolean {
+        val cleaned = parse(pins.joinToString(","))
+        if (runtime(context) == cleaned) return false
+
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_RUNTIME_PINS, cleaned.joinToString(","))
+            .apply()
+
+        return true
+    }
+
+    /** Build-time pins plus the runtime ones, without duplicates. */
+    fun effective(
+        context: Context,
+        buildPins: List<String>,
+    ): List<String> = (buildPins + runtime(context)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 }
