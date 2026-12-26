@@ -17,6 +17,8 @@ Three things, and the build refuses to pretend it has them:
 | key password | `-PkeyPassword=` | `VYZORIX_KEY_PASSWORD` | — |
 | cloud base URL | `-PcloudBaseUrl=` | `VYZORIX_CLOUD_URL` | where the agent connects |
 | pinned server key | `-PserverPublicKey=` | `VYZORIX_SERVER_KEY` | the device's only trust anchor; compiled in |
+| TLS pins | `-PtlsPins=` | `VYZORIX_TLS_PINS` | SPKI sha256 pins for the cloud host; empty leaves the transport unpinned (server-served pins still apply) |
+| cloud URL override | `-PallowCloudUrlOverride=` | `VYZORIX_ALLOW_CLOUD_URL_OVERRIDE` | lets the exported launcher rewrite the cloud URL from an intent; development only, off by default |
 
 The last two are not optional for a release: `requireCloudConfigForRelease()` fails the
 build without them, because there is no way to add a trust anchor to an APK after it is
