@@ -37,15 +37,18 @@ class AdbPairingEndToEndTest {
     private val device: UiDevice
         get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
+    /** The last screen's texts, so a failed step says what it was looking at. */
+    private var lastScreen: String = "(nothing captured)"
+
     @Test
     fun aRealCodePairsAndAWrongOneDoesNot() {
         assumeTrue("wireless debugging needs API 30+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
 
         val real = openPairingDialogAndReadCode()
-        assertNotNull("could not read a pairing code from Settings (see the step logs)", real)
+        assertNotNull("could not read a pairing code — " + lastScreen, real)
 
         val port = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_PAIRING, 15_000)
-        assertNotNull("no _adb-tls-pairing advertisement resolved", port)
+        assertNotNull("no _adb-tls-pairing advertisement — " + lastScreen, port)
 
         val key = AdbPairingKey.get(context)
 
@@ -72,6 +75,7 @@ class AdbPairingEndToEndTest {
      * returns the six digits shown, or null when the screens could not be driven.
      */
     private fun openPairingDialogAndReadCode(): String? {
+        captureScreen("start")
         runCatching { device.pressHome() }
         shell("am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
         if (!device.wait(Until.hasObject(By.textContains("Wireless debugging")), 15_000)) {
@@ -81,6 +85,7 @@ class AdbPairingEndToEndTest {
                     .scrollTextIntoView("Wireless debugging")
             }
         }
+        captureScreen("developer options")
         val entry = device.wait(Until.findObject(By.textContains("Wireless debugging")), 10_000)
             ?: return null
         entry.click()
@@ -93,12 +98,14 @@ class AdbPairingEndToEndTest {
             device.wait(Until.hasObject(By.textContains("Pair device with pairing code")), 15_000)
         }
 
+        captureScreen("wireless debugging")
         val pairingEntry =
             device.wait(Until.findObject(By.textContains("Pair device with pairing code")), 15_000)
                 ?: return null
         pairingEntry.click()
 
         // The code is a six-digit run of text in the dialog; find it rather than trusting a label.
+        captureScreen("pairing dialog")
         val deadline = System.currentTimeMillis() + 15_000
         while (System.currentTimeMillis() < deadline) {
             val digits = device.findObjects(By.text(java.util.regex.Pattern.compile("\\d{6}")))
@@ -109,6 +116,18 @@ class AdbPairingEndToEndTest {
         }
 
         return null
+    }
+
+    private fun captureScreen(step: String) {
+        val texts =
+            runCatching {
+                    device.findObjects(By.text(java.util.regex.Pattern.compile(".+")))
+                        .take(18)
+                        .map { it.text }
+                }
+                .getOrDefault(emptyList())
+        lastScreen = step + ": " + texts.joinToString(" | ")
+        android.util.Log.i("AdbPairingE2E", lastScreen)
     }
 
     private fun shell(command: String) {
