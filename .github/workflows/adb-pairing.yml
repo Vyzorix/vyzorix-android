@@ -60,10 +60,9 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            ./gradlew :android-core:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class=com.vyzorix.container.adb.AdbPairingEndToEndTest \
-              --stacktrace
+          # One line: the action hands this to `sh -c`, and a trailing backslash comes through
+          # literally, which gradle then reads as a task name.
+          script: ./gradlew :android-core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vyzorix.container.adb.AdbPairingEndToEndTest --stacktrace
 
       - name: Collect the report
         if: always()
