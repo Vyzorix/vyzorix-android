@@ -81,14 +81,16 @@ def scroll(xml: str) -> None:
         sh("shell", "input", "swipe", "540", "1600", "540", "900", "300")
 
 
-def find_and_tap(fragment: str, scrolls: int = 8) -> bool:
+def find_and_tap(fragment: str, scrolls: int = 10) -> bool:
     """Scrolls the current list until [fragment] is on screen, then taps it."""
+    expanded = False
     for _ in range(scrolls):
         xml = screen()
         if tap(xml, fragment):
             return True
-        # Some builds hide entries behind an "Advanced" expander.
-        if tap(xml, "Advanced"):
+        # Some builds hide entries behind an "Advanced" expander; expand it once, not every pass.
+        if not expanded and tap(xml, "Advanced"):
+            expanded = True
             time.sleep(2)
 
             continue
@@ -102,8 +104,21 @@ def open_developer_options() -> str:
     """Gets to the developer-options list, whatever this build calls the path to it."""
     sh("shell", "settings", "put", "global", "development_settings_enabled", "1")
 
-    # The deep link needs the package named: without it the intent matched nothing and the emulator
-    # stayed on the launcher (seen in CI).
+    # The dashboard by its full component name first: the action alone matched nothing (the
+    # emulator stayed on the launcher) and the short component form fell back to Settings home.
+    sh(
+        "shell",
+        "am",
+        "start",
+        "-n",
+        "com.android.settings/com.android.settings.Settings$DevelopmentSettingsDashboardActivity",
+    )
+    time.sleep(5)
+    xml = screen()
+    show("dashboard component", xml)
+    if "Wireless debugging" in xml:
+        return xml
+
     sh(
         "shell",
         "am",
@@ -113,7 +128,7 @@ def open_developer_options() -> str:
         "-p",
         "com.android.settings",
     )
-    time.sleep(5)
+    time.sleep(4)
     xml = screen()
     show("deep link", xml)
     if "Wireless debugging" in xml:
