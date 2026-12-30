@@ -15,6 +15,7 @@ on:
       - 'tests/android-core/instrumented/kotlin/com/vyzorix/container/adb/**'
       - 'android-core/src/main/kotlin/com/vyzorix/container/adb/**'
       - 'android-core/src/main/kotlin/com/vyzorix/container/runtime/AdbMdnsDiscovery.kt'
+      - 'scripts/pairing-code.py'
 
 permissions:
   contents: read
