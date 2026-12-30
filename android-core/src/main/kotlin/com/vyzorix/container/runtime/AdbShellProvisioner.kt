@@ -4,6 +4,9 @@ import android.content.Context
 import android.provider.Settings
 import android.util.Log
 import com.vyzorix.container.ContainerConfig
+import com.vyzorix.container.adb.AdbPairingClient
+import com.vyzorix.container.adb.AdbPairingKey
+import com.vyzorix.container.adb.PairingSpake2
 import com.vyzorix.container.ContainerExec
 import com.vyzorix.container.ExecResult
 import com.vyzorix.container.PtyContainerExec
@@ -65,6 +68,8 @@ object AdbShellProvisioner {
                 .put("host", host)
                 .put("serial", serial)
     }
+
+    private const val KEY_TIMEOUT_MS = 15_000L
 
     private const val STEP_ADB = "adb"
     private const val STEP_WIRELESS = "wireless"
@@ -292,6 +297,24 @@ object AdbShellProvisioner {
      * the device's own advertisement, so it cannot be redirected by the caller.
      */
     private fun discover(context: Context): Discovered {
+        // The platform's own mDNS first: adbd advertises both ports, so the number in the Settings
+        // dialog never has to be transcribed, and this does not depend on a multicast socket
+        // working inside proot (which is what used to fail).
+        val pairingPort = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_PAIRING)
+        val connectPort = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_CONNECT)
+        if (pairingPort != null || connectPort != null) {
+            Log.i(
+                TAG,
+                "mdns via NsdManager: pairing=$pairingPort connect=$connectPort",
+            )
+
+            return Discovered(
+                pairing = pairingPort?.let { "127.0.0.1:$it" },
+                connect = connectPort?.let { "127.0.0.1:$it" },
+                host = "127.0.0.1",
+            )
+        }
+
         val services = run(context, mdnsArgv(), MDNS_TIMEOUT_MS).output
         val pairing = hostPort(services, "_adb-tls-pairing._tcp")
         val connect = hostPort(services, "_adb-tls-connect._tcp")
@@ -310,6 +333,22 @@ object AdbShellProvisioner {
         discovered: Discovered,
         code: String,
     ) {
+        // In process first: the code is the only thing a person reads off the phone, the port came
+        // from the device's own mDNS, and the crypto travels with the app (third_party/boringssl).
+        // The adb binary stays as the fallback for a build without the plugin.
+        val pairingPort = discovered.pairing?.substringAfterLast(':')?.toIntOrNull()
+        if (code.isNotEmpty() && pairingPort != null && PairingSpake2.available()) {
+            val key = AdbPairingKey.get(context)
+            val paired = AdbPairingClient("127.0.0.1", pairingPort, code, key).use { it.start() }
+            if (!paired) {
+                error("in-process pairing was refused: wrong code, or the dialog closed")
+            }
+            installKey(context, key)
+            Log.i(TAG, "paired in process on 127.0.0.1:" + pairingPort + "; adb key installed")
+
+            return
+        }
+
         val target =
             discovered.pairing ?: discovered.host.ifEmpty {
                 error("no pairing service found; open 'Pair device with pairing code'")
@@ -317,6 +356,31 @@ object AdbShellProvisioner {
         val paired = run(context, pairArgv(target, code), PAIR_TIMEOUT_MS)
         if (!paired.ok) {
             error("adb pair failed: ${tail(paired.output)}")
+        }
+    }
+
+    /**
+     * Writes the paired identity where the container's `adb` looks for it.
+     *
+     * <p>Pairing registered the *public* half with adbd, so `adb connect` is only trusted if it
+     * presents the matching private half. Both files travel as base64 so a heredoc cannot mangle
+     * the PEM's newlines.
+     */
+    private fun installKey(
+        context: Context,
+        key: AdbPairingKey,
+    ) {
+        val encoder = java.util.Base64.getEncoder()
+        val private = encoder.encodeToString(key.privateKeyPem.toByteArray(Charsets.UTF_8))
+        val public = encoder.encodeToString((key.publicKeyLine + "\n").toByteArray(Charsets.UTF_8))
+        val script =
+            "mkdir -p \"\$HOME/.android\" && chmod 700 \"\$HOME/.android\" && " +
+                "echo $private | base64 -d > \"\$HOME/.android/adbkey\" && " +
+                "echo $public | base64 -d > \"\$HOME/.android/adbkey.pub\" && " +
+                "chmod 600 \"\$HOME/.android/adbkey\" && echo vyzorix-key-ok"
+        val installed = run(context, listOf("sh", "-c", script), KEY_TIMEOUT_MS)
+        if (!installed.ok || !installed.output.contains("vyzorix-key-ok")) {
+            error("could not install the adb key: " + tail(installed.output))
         }
     }
 

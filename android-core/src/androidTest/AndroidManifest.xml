@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The instrumentation APK is its own package and does not inherit the app's permissions.
+     NsdManager refuses to hand out its messenger without INTERNET, so the harness needs it to
+     exercise discovery at all. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>
