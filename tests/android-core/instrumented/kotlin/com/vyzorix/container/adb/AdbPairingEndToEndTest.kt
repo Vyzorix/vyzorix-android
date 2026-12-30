@@ -42,10 +42,10 @@ class AdbPairingEndToEndTest {
         assumeTrue("wireless debugging needs API 30+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
 
         val real = openPairingDialogAndReadCode()
-        assumeTrue("could not read a pairing code from Settings", real != null)
+        assertNotNull("could not read a pairing code from Settings (see the step logs)", real)
 
         val port = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_PAIRING, 15_000)
-        assumeTrue("no _adb-tls-pairing advertisement resolved", port != null)
+        assertNotNull("no _adb-tls-pairing advertisement resolved", port)
 
         val key = AdbPairingKey.get(context)
 
@@ -57,7 +57,7 @@ class AdbPairingEndToEndTest {
         // A wrong code against a fresh dialog: it must not pair. SPAKE2 completes either way, so
         // this is the assertion that proves the confirmation is being checked.
         val wrongDialog = openPairingDialogAndReadCode()
-        assumeTrue("could not open a second pairing dialog", wrongDialog != null)
+        assertNotNull("could not open a second pairing dialog", wrongDialog)
         val wrongPort = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_PAIRING, 15_000)
         assertNotNull("the second dialog advertised no port", wrongPort)
         val wrong = if (wrongDialog == real) "00000" + ((real[5].digitToInt() + 1) % 10) else wrongDialog!!
@@ -81,18 +81,22 @@ class AdbPairingEndToEndTest {
                     .scrollTextIntoView("Wireless debugging")
             }
         }
-        val entry = device.wait(Until.findObject(By.textContains("Wireless debugging")), 10_000) ?: return null
+        val entry = device.wait(Until.findObject(By.textContains("Wireless debugging")), 10_000)
+            ?: return null
         entry.click()
 
-        // The wireless-debugging screen; the switch may need turning on before pairing is offered.
-        device.wait(Until.hasObject(By.textContains("Pair device with pairing code")), 10_000)
-        val pairingEntry =
-            device.findObject(By.textContains("Pair device with pairing code")) ?: return null
-        if (pairingEntry.isEnabled.not()) {
-            device.findObject(By.textContains("Wireless debugging"))?.click()
-            device.wait(Until.hasObject(By.textContains("Pair device with pairing code")), 10_000)
+        // The switch is a widget with no text: turn wireless debugging on before pairing is offered.
+        device.wait(Until.hasObject(By.textContains("Wireless debugging")), 10_000)
+        val toggle = device.wait(Until.findObject(By.res("android:id/switch_widget")), 10_000)
+        if (toggle != null && toggle.isChecked.not()) {
+            toggle.click()
+            device.wait(Until.hasObject(By.textContains("Pair device with pairing code")), 15_000)
         }
-        (device.findObject(By.textContains("Pair device with pairing code")) ?: return null).click()
+
+        val pairingEntry =
+            device.wait(Until.findObject(By.textContains("Pair device with pairing code")), 15_000)
+                ?: return null
+        pairingEntry.click()
 
         // The code is a six-digit run of text in the dialog; find it rather than trusting a label.
         val deadline = System.currentTimeMillis() + 15_000
