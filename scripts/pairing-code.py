@@ -81,36 +81,59 @@ def scroll(xml: str) -> None:
         sh("shell", "input", "swipe", "540", "1600", "540", "900", "300")
 
 
+def find_and_tap(fragment: str, scrolls: int = 8) -> bool:
+    """Scrolls the current list until [fragment] is on screen, then taps it."""
+    for _ in range(scrolls):
+        xml = screen()
+        if tap(xml, fragment):
+            return True
+        # Some builds hide entries behind an "Advanced" expander.
+        if tap(xml, "Advanced"):
+            time.sleep(2)
+
+            continue
+        scroll(xml)
+        time.sleep(1)
+
+    return False
+
+
 def open_developer_options() -> str:
     """Gets to the developer-options list, whatever this build calls the path to it."""
     sh("shell", "settings", "put", "global", "development_settings_enabled", "1")
 
-    for attempt in (
-        ["shell", "am", "start", "-a", "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"],
-        [
-            "shell",
-            "am",
-            "start",
-            "-n",
-            "com.android.settings/.Settings$DevelopmentSettingsDashboardActivity",
-        ],
-        ["shell", "am", "start", "-a", "android.settings.SETTINGS"],
-    ):
-        sh(*attempt)
-        time.sleep(4)
-        xml = screen()
-        if "Wireless debugging" in xml or "Developer options" in xml:
-            return xml
-        # Settings → System → Developer options, when the deep link is not honoured.
-        if "System" in texts(xml) and tap(xml, "System"):
-            time.sleep(3)
-            xml = screen()
-            if tap(xml, "Developer options"):
-                time.sleep(3)
+    # The deep link needs the package named: without it the intent matched nothing and the emulator
+    # stayed on the launcher (seen in CI).
+    sh(
+        "shell",
+        "am",
+        "start",
+        "-a",
+        "android.settings.APPLICATION_DEVELOPMENT_SETTINGS",
+        "-p",
+        "com.android.settings",
+    )
+    time.sleep(5)
+    xml = screen()
+    show("deep link", xml)
+    if "Wireless debugging" in xml:
+        return xml
 
-                return screen()
-        print(f"after {' '.join(attempt)}: focus={focused()}", file=sys.stderr)
-        show("landing", xml)
+    # Otherwise: Settings → System → (Advanced) → Developer options, scrolling as needed.
+    if "Developer options" not in texts(xml):
+        sh("shell", "am", "start", "-a", "android.settings.SETTINGS")
+        time.sleep(4)
+        show("settings home", screen())
+        if not find_and_tap("System"):
+            print("Settings home never showed 'System'", file=sys.stderr)
+        time.sleep(3)
+        show("system", screen())
+
+    if not find_and_tap("Developer options"):
+        print("the System page never showed 'Developer options'", file=sys.stderr)
+
+        return screen()
+    time.sleep(4)
 
     return screen()
 
