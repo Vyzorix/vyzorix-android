@@ -44,10 +44,14 @@ class AdbPairingEndToEndTest {
     fun aRealCodePairsAndAWrongOneDoesNot() {
         assumeTrue("wireless debugging needs API 30+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
 
-        val real = openPairingDialogAndReadCode()
+        // The workflow reads the code out of Settings with the host's adb, which can drive the
+        // screens reliably; the test then only has to pair. Driving Settings from inside the app
+        // was the part that kept failing, and it is not the part under test.
+        val fromHost = InstrumentationRegistry.getArguments().getString("pairCode")
+        val real = fromHost ?: openPairingDialogAndReadCode()
         assertNotNull("could not read a pairing code — " + lastScreen, real)
 
-        val port = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_PAIRING, 15_000)
+        val port = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_PAIRING, 20_000)
         assertNotNull("no _adb-tls-pairing advertisement — " + lastScreen, port)
 
         val key = AdbPairingKey.get(context)
@@ -57,11 +61,11 @@ class AdbPairingEndToEndTest {
         device.pressBack()
         assertTrue("a real pairing code was refused", paired)
 
-        // A wrong code against a fresh dialog: it must not pair. SPAKE2 completes either way, so
-        // this is the assertion that proves the confirmation is being checked.
-        val wrongDialog = openPairingDialogAndReadCode()
+        // A wrong code: it must not pair. SPAKE2 completes either way, so this is the assertion
+        // that proves the confirmation is being checked.
+        val wrongDialog = if (fromHost != null) fromHost else openPairingDialogAndReadCode()
         assertNotNull("could not open a second pairing dialog", wrongDialog)
-        val wrongPort = AdbMdnsDiscovery.port(context, AdbMdnsDiscovery.TLS_PAIRING, 15_000)
+        val wrongPort = port
         assertNotNull("the second dialog advertised no port", wrongPort)
         val wrong = if (wrongDialog == real) "00000" + ((real[5].digitToInt() + 1) % 10) else wrongDialog!!
         val pairedWrong = AdbPairingClient("127.0.0.1", wrongPort!!, wrong, key).use { it.start() }

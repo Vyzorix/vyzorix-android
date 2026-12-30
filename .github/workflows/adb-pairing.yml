@@ -60,9 +60,17 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          # One line: the action hands this to `sh -c`, and a trailing backslash comes through
-          # literally, which gradle then reads as a task name.
-          script: ./gradlew :android-core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vyzorix.container.adb.AdbPairingEndToEndTest --stacktrace
+          # Two steps in one script. First the pairing code: the host's adb drives Settings, which
+          # is the part that cannot be reached from inside the test process. Then the pairing
+          # itself, with the code passed in as an instrumentation argument.
+          script: |
+            set -eu
+            adb shell settings put global development_settings_enabled 1
+            adb shell am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS
+            sleep 4
+            CODE=$(python3 scripts/pairing-code.py)
+            echo "pairing code: $CODE"
+            ./gradlew :android-core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vyzorix.container.adb.AdbPairingEndToEndTest -Pandroid.testInstrumentationRunnerArguments.pairCode="$CODE" --stacktrace
 
       - name: Collect the report
         if: always()
