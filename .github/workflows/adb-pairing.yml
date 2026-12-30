@@ -44,13 +44,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # The same package set android-ci installs: the obsolete `tools` package is not offered on
+      # current repos, and the runner image already has a usable sdkmanager.
       - name: Set up the Android SDK
         uses: android-actions/setup-android@v3
-
-      # The pairing crypto is vendored BoringSSL, which needs cmake + ninja + a C compiler on the
-      # runner; the runner image has all three, and the NDK comes from the SDK manager.
-      - name: Install the NDK and CMake
-        run: sdkmanager --install "ndk;26.3.11579264" "cmake;3.22.1"
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 platform-tools ndk;26.3.11579264 cmake;3.22.1'
 
       - name: Run the pairing test on an emulator
         uses: reactivecircus/android-emulator-runner@v2
